@@ -121,6 +121,9 @@ public class AppointmentRow {
     @Column(name = "type_price")
     private java.math.BigDecimal typePrice;
 
+    @Column(name = "supplies_status")
+    private String suppliesStatus;
+
     public Long getId() { return id; }
 
     public Long getCompanyId() { return companyId; }
@@ -187,4 +190,5 @@ public class AppointmentRow {
     public String getChargeMethod() { return chargeMethod; }
     public java.math.BigDecimal getChargeTotal() { return chargeTotal; }
     public java.math.BigDecimal getTypePrice() { return typePrice; }
+    public String getSuppliesStatus() { return suppliesStatus; }
 }

@@ -114,12 +114,25 @@ public final class PatientDtos {
             @Nullable @Size(max = 60) String since,
             @Nullable @Size(max = 500) String notes) {}
 
+    /**
+     * Una vacuna del carnet. Al guardar solo cuentan nombre, dosis, fecha y
+     * notas; `id` identifica la que entró desde los insumos de una cita, de la
+     * que solo se cambian dosis y notas. El resto es de lectura.
+     */
     @Serdeable
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record VaccineData(
+            @Nullable Long id,
             @NotBlank @Size(max = 120) String vaccine,
             @Nullable @Size(max = 40) String dose,
             @Nullable LocalDate appliedOn,
-            @Nullable @Size(max = 300) String notes) {}
+            @Nullable @Size(max = 300) String notes,
+            /** Entró sola desde los insumos de una cita (no se quita a mano). */
+            @Nullable Boolean fromSupplies,
+            @Nullable Long productId,
+            @Nullable String lotCode,
+            @Nullable LocalDate lotExpiry,
+            @Nullable Long appointmentId) {}
 
     /** Alta unificada: crea el cliente y el paciente en una sola transacción. */
     @Serdeable

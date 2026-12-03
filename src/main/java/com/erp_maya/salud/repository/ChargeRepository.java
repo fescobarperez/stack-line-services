@@ -14,6 +14,9 @@ public interface ChargeRepository extends JpaRepository<Charge, Long> {
 
     Optional<Charge> findByAppointmentIdAndStatus(Long appointmentId, String status);
 
+    /** Los cobros de un grupo (una factura para varias citas). */
+    List<Charge> findByGroupIdAndStatus(Long groupId, String status);
+
     List<Charge> findByPatientIdAndCompanyIdOrderByCreatedAtDesc(Long patientId, Long companyId);
 
     List<Charge> findByCompanyIdAndStatusAndCreatedAtGreaterThanEqualsAndCreatedAtLessThan(

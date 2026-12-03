@@ -16,12 +16,15 @@ public final class UserDtos {
      */
     public record Request(@NotBlank String name, String email, String password,
                           Long roleId, Long branchId, String status,
-                          Long managerId, Long authLevelId, java.util.List<Long> branchIds) {}
+                          Long managerId, Long authLevelId, java.util.List<Long> branchIds,
+                          /** Teléfono para WhatsApp (se guarda solo con dígitos). */
+                          String phone, Boolean whatsappStaff, Boolean whatsappAlerts) {}
 
     @Serdeable
     public record Response(Long id, String name, String email, Long roleId, String roleName,
                            Long branchId, String branchName, String status, Instant lastSeenAt,
                            Long managerId, String managerName,
                            Long authLevelId, String authLevelName, Short authLevelRank,
-                           java.util.List<Long> branchIds) {}
+                           java.util.List<Long> branchIds,
+                           String phone, boolean whatsappStaff, boolean whatsappAlerts) {}
 }

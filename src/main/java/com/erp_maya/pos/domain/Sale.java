@@ -129,6 +129,10 @@ public class Sale {
     @OneToMany(mappedBy = "sale", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<SaleItem> items = new ArrayList<>();
 
+    /** Pago dividido (103): sin filas, la venta se pagó toda con paymentMethod. */
+    @OneToMany(mappedBy = "sale", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<SalePayment> payments = new ArrayList<>();
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
@@ -136,6 +140,14 @@ public class Sale {
     @UpdateTimestamp
     @Column(name = "updated_at")
     private Instant updatedAt;
+
+    public void addPayment(SalePayment payment) {
+        payment.setSale(this);
+        payment.setCompanyId(this.companyId);
+        this.payments.add(payment);
+    }
+
+    public List<SalePayment> getPayments() { return payments; }
 
     public void addItem(SaleItem item) {
         item.setSale(this);

@@ -86,7 +86,9 @@ public final class AgendaDtos {
 
     @Serdeable
     public record TypeView(Long id, String name, int durationMinutes, @Nullable BigDecimal price,
-                           @Nullable String color, boolean requiresResource, boolean active) {}
+                           @Nullable String color, boolean requiresResource, boolean active,
+                           /** Cuántos insumos tiene su kit (fase 2d). */
+                           int kitSize) {}
 
     // ── Bloqueos ─────────────────────────────────────────────────────────
 
@@ -185,20 +187,31 @@ public final class AgendaDtos {
             @Nullable Long chargeId,
             @Nullable String chargeMethod,
             @Nullable BigDecimal chargeTotal,
-            @Nullable BigDecimal price) {}
+            @Nullable BigDecimal price,
+            /** Insumos (101): pendiente, registrados o sin_insumos. */
+            @Nullable String suppliesStatus) {}
 
     // ── Ajustes ──────────────────────────────────────────────────────────
 
     /** Recordatorios por WhatsApp: si se mandan y cuántas horas antes de la cita (2 a 72). */
     @Serdeable
     public record SettingsView(boolean remindersEnabled, int reminderHours,
-                               boolean controlRemindersEnabled, int controlReminderDays) {}
+                               boolean controlRemindersEnabled, int controlReminderDays,
+                               /** Caja de la clínica (102). */
+                               boolean requireSuppliesClosed, String billToDefault,
+                               /** La Caja propone aplicar el saldo a favor (107). */
+                               boolean applyCreditDefault) {}
 
     @Serdeable
     public record SettingsRequest(@NotNull Boolean remindersEnabled, @NotNull Integer reminderHours,
                                   /** Fase 7; sin valor se conserva el actual. */
                                   @Nullable Boolean controlRemindersEnabled,
-                                  @Nullable Integer controlReminderDays) {}
+                                  @Nullable Integer controlReminderDays,
+                                  /** Caja de la clínica (102); sin valor se conserva el actual. */
+                                  @Nullable Boolean requireSuppliesClosed,
+                                  @Nullable String billToDefault,
+                                  /** 107; sin valor se conserva el actual. */
+                                  @Nullable Boolean applyCreditDefault) {}
 
     // ── Disponibilidad ───────────────────────────────────────────────────
 

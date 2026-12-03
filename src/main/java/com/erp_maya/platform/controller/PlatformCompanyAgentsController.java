@@ -102,6 +102,14 @@ public class PlatformCompanyAgentsController {
         return proxy.forward(HttpMethod.POST, base(companyId) + "/whatsapp-channels/" + channelId + "/disconnect", "{}", auth);
     }
 
+    /** El agente que atiende al personal de la empresa por ese WhatsApp: {@code { tenantAgentId }} (nulo lo quita). */
+    @Put(value = "/whatsapp-channels/{channelId}/staff-agent", consumes = MediaType.APPLICATION_JSON)
+    public MutableHttpResponse<?> staffAgent(@PathVariable Long companyId, @PathVariable Long channelId, @Body String body,
+                                             Authentication auth) {
+        PlatformAccess.require(auth, PlatformOperator.OWNER);
+        return proxy.forward(HttpMethod.PUT, base(companyId) + "/whatsapp-channels/" + channelId + "/staff-agent", body, auth);
+    }
+
     // ── Canal web (widgets de chat en la página de la empresa) ──────────
 
     @Post(value = "/web-channels", consumes = MediaType.APPLICATION_JSON)

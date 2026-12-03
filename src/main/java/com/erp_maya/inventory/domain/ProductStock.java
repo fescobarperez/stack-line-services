@@ -46,6 +46,16 @@ public class ProductStock {
 
     private LocalDate expiry;
 
+    /** El lote del maestro; nulo en productos sin control de lotes. `batch` guarda su código. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "lot_id")
+    private StockLot lot;
+
+    /** El consultorio u otra ubicación; nula = la bodega de la sucursal. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "location_id")
+    private StockLocation location;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
@@ -74,4 +84,10 @@ public class ProductStock {
 
     public LocalDate getExpiry() { return expiry; }
     public void setExpiry(LocalDate expiry) { this.expiry = expiry; }
+
+    public StockLot getLot() { return lot; }
+    public void setLot(StockLot lot) { this.lot = lot; }
+
+    public StockLocation getLocation() { return location; }
+    public void setLocation(StockLocation location) { this.location = location; }
 }

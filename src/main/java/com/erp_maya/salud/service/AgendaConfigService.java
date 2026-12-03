@@ -11,6 +11,7 @@ import com.erp_maya.salud.repository.AppointmentTypeRepository;
 import com.erp_maya.salud.repository.ProfessionalRepository;
 import com.erp_maya.salud.repository.ResourceRepository;
 import com.erp_maya.salud.repository.ScheduleRepository;
+import com.erp_maya.salud.repository.TypeSupplyRepository;
 import com.erp_maya.security.dto.UserDtos;
 import com.erp_maya.security.service.UserService;
 import jakarta.inject.Singleton;
@@ -44,16 +45,18 @@ public class AgendaConfigService {
     private final ScheduleRepository schedules;
     private final ResourceRepository resources;
     private final AppointmentTypeRepository types;
+    private final TypeSupplyRepository kits;
     private final UserService users;
     private final TenantContext tenant;
 
     public AgendaConfigService(ProfessionalRepository professionals, ScheduleRepository schedules,
                                ResourceRepository resources, AppointmentTypeRepository types,
-                               UserService users, TenantContext tenant) {
+                               TypeSupplyRepository kits, UserService users, TenantContext tenant) {
         this.professionals = professionals;
         this.schedules = schedules;
         this.resources = resources;
         this.types = types;
+        this.kits = kits;
         this.users = users;
         this.tenant = tenant;
     }
@@ -182,7 +185,10 @@ public class AgendaConfigService {
     @Transactional
     public List<AgendaDtos.TypeView> types(SaludAccess.Actor actor) {
         actor.require(AGENDA, VER);
-        return types.findByCompanyIdOrderByName(tenant.getCompanyId()).stream().map(AgendaConfigService::toView).toList();
+        Map<Long, Integer> kit = new HashMap<>();
+        kits.findByCompanyId(tenant.getCompanyId()).forEach(k -> kit.merge(k.getTypeId(), 1, Integer::sum));
+        return types.findByCompanyIdOrderByName(tenant.getCompanyId()).stream()
+                .map(t -> toView(t, kit.getOrDefault(t.getId(), 0))).toList();
     }
 
     @Transactional
@@ -191,7 +197,7 @@ public class AgendaConfigService {
         AppointmentType t = new AppointmentType();
         t.setCompanyId(tenant.getCompanyId());
         applyType(t, req, null);
-        return toView(types.save(t));
+        return toView(types.save(t), 0);
     }
 
     @Transactional
@@ -200,7 +206,8 @@ public class AgendaConfigService {
         AppointmentType t = types.findByIdAndCompanyId(id, tenant.getCompanyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Tipo de cita " + id + " no encontrado"));
         applyType(t, req, id);
-        return toView(types.update(t));
+        return toView(types.update(t),
+                kits.findByTypeIdAndCompanyIdOrderByPosition(id, tenant.getCompanyId()).size());
     }
 
     private void applyType(AppointmentType t, AgendaDtos.TypeRequest req, Long id) {
@@ -241,8 +248,8 @@ public class AgendaConfigService {
         return new AgendaDtos.ResourceView(r.getId(), r.getName(), r.getKind(), r.getBranchId(), r.isActive());
     }
 
-    static AgendaDtos.TypeView toView(AppointmentType t) {
+    static AgendaDtos.TypeView toView(AppointmentType t, int kitSize) {
         return new AgendaDtos.TypeView(t.getId(), t.getName(), t.getDurationMinutes(), t.getPrice(), t.getColor(),
-                t.isRequiresResource(), t.isActive());
+                t.isRequiresResource(), t.isActive(), kitSize);
     }
 }

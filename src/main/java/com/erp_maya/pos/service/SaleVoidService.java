@@ -26,6 +26,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -112,8 +113,10 @@ public class SaleVoidService {
         // Inventario: el movimiento inverso del que hizo la venta (que restó la cantidad).
         for (SaleItem item : s.getItems()) {
             if (item.getProduct() == null) continue;   // renglón de servicio
-            stock.applyMovement(item.getProduct(), s.getBranch(), user, "sale_void",
-                    item.getQuantity(), "sale", doc, "");
+            // Regresa a los lotes de los que salió la venta (sin lotes, como siempre).
+            stock.returnToOrigin(item.getProduct(), s.getBranch(), user, "sale_void",
+                    item.getQuantity(), "sale", doc,
+                    new StockService.Origin(s.getBranch(), "sale", List.of(doc)));
         }
 
         // Caja: solo si el turno sigue abierto. Uno cerrado ya se arqueó y sus
@@ -122,12 +125,10 @@ public class SaleVoidService {
         if (r != null && !s.isCredit() && "open".equals(r.getStatus())) {
             BigDecimal total = s.getTotal() != null ? s.getTotal() : BigDecimal.ZERO;
             r.setSalesTotal(r.getSalesTotal().subtract(total));
-            String metodo = s.getPaymentMethod() != null ? s.getPaymentMethod().toLowerCase() : "";
-            if ("efectivo".equals(metodo)) {
-                r.setSalesCash(r.getSalesCash().subtract(total));
-            } else if (metodo.contains("tarjeta")) {
-                r.setSalesCard(r.getSalesCard().subtract(total));
-            }
+            // Cada pago sale de su medio (pago dividido, 103).
+            Map<String, BigDecimal> medios = SaleService.medios(s, total);
+            r.setSalesCash(r.getSalesCash().subtract(medios.get(SalePaymentRules.EFECTIVO)));
+            r.setSalesCard(r.getSalesCard().subtract(medios.get(SalePaymentRules.TARJETA)));
             registers.update(r);
         }
 
@@ -148,7 +149,7 @@ public class SaleVoidService {
             posting.postCase(s.isCredit() ? PostingCase.POS_ANULACION_CREDITO : PostingCase.POS_ANULACION_CONTADO,
                     "sale_void", s.getId(), LocalDate.now(), desc, doc,
                     s.getClient() != null ? s.getClient().getName() : null,
-                    Map.of("total", total, "base", total.subtract(iva), "iva", iva), null, centro);
+                    montosAnulacion(s, total, iva), null, centro);
         }
 
         promotionUsage.deleteByCompanyIdAndSaleId(companyId, s.getId());
@@ -169,5 +170,12 @@ public class SaleVoidService {
                 .map(v -> Integer.valueOf(v.trim()))
                 .filter(h -> h > 0)
                 .orElse(null);
+    }
+
+    /** Los montos de la contrapartida; de contado, también por medio de pago (103). */
+    private static Map<String, BigDecimal> montosAnulacion(com.erp_maya.pos.domain.Sale s, BigDecimal total, BigDecimal iva) {
+        Map<String, BigDecimal> m = new java.util.HashMap<>(Map.of("total", total, "base", total.subtract(iva), "iva", iva));
+        if (!s.isCredit()) m.putAll(SaleService.medios(s, total));
+        return m;
     }
 }

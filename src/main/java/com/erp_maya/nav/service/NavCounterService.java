@@ -1,7 +1,7 @@
 package com.erp_maya.nav.service;
 
 import com.erp_maya.common.TenantContext;
-import com.erp_maya.dashboard.repository.DashboardStockRepository;
+import com.erp_maya.inventory.service.InventoryAlertService;
 import com.erp_maya.nav.dto.NavCounters;
 import com.erp_maya.nav.repository.NavCounterRepository;
 import com.erp_maya.receivable.service.ReceivableAgingService;
@@ -21,14 +21,14 @@ public class NavCounterService {
     private static final ZoneId ZONE = ZoneId.systemDefault();
 
     private final NavCounterRepository repo;
-    private final DashboardStockRepository stock;
+    private final InventoryAlertService inventoryAlerts;
     private final ReceivableAgingService aging;
     private final TenantContext tenant;
 
-    public NavCounterService(NavCounterRepository repo, DashboardStockRepository stock,
+    public NavCounterService(NavCounterRepository repo, InventoryAlertService inventoryAlerts,
                              ReceivableAgingService aging, TenantContext tenant) {
         this.repo = repo;
-        this.stock = stock;
+        this.inventoryAlerts = inventoryAlerts;
         this.aging = aging;
         this.tenant = tenant;
     }
@@ -41,7 +41,9 @@ public class NavCounterService {
         return new NavCounters(
                 repo.ventasSinFel(companyId),
                 repo.notasSinFel(companyId),
-                stock.lowStock(companyId).size(),
+                // Lo mismo que cuenta Inventario → Alertas: vencidos, por
+                // vencer, bajo mínimo y en punto de reorden.
+                inventoryAlerts.alerts().actionable(),
                 repo.ordenesAbiertas(companyId),
                 repo.trasladosAbiertos(companyId),
                 repo.cotizacionesParaAsesor(companyId),

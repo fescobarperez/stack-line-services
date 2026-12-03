@@ -104,6 +104,16 @@ public class Appointment {
     @Column(name = "plan_id")
     private Long planId;
 
+    /** Lista de insumos (101): pendiente, registrados o sin_insumos. */
+    @Column(name = "supplies_status", nullable = false)
+    private String suppliesStatus = "pendiente";
+
+    @Column(name = "supplies_closed_by")
+    private Long suppliesClosedBy;
+
+    @Column(name = "supplies_closed_at")
+    private Instant suppliesClosedAt;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -190,4 +200,13 @@ public class Appointment {
 
     public Long getPlanId() { return planId; }
     public void setPlanId(Long planId) { this.planId = planId; }
+
+    public String getSuppliesStatus() { return suppliesStatus; }
+    public void setSuppliesStatus(String suppliesStatus) { this.suppliesStatus = suppliesStatus; }
+
+    public Long getSuppliesClosedBy() { return suppliesClosedBy; }
+    public void setSuppliesClosedBy(Long suppliesClosedBy) { this.suppliesClosedBy = suppliesClosedBy; }
+
+    public Instant getSuppliesClosedAt() { return suppliesClosedAt; }
+    public void setSuppliesClosedAt(Instant suppliesClosedAt) { this.suppliesClosedAt = suppliesClosedAt; }
 }

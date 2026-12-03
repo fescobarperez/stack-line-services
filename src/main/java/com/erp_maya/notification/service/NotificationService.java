@@ -1,7 +1,8 @@
 package com.erp_maya.notification.service;
 
 import com.erp_maya.common.TenantContext;
-import com.erp_maya.dashboard.repository.DashboardStockRepository;
+import com.erp_maya.inventory.dto.StockDtos;
+import com.erp_maya.inventory.service.InventoryAlertService;
 import com.erp_maya.notification.dto.NotificationDtos.Notification;
 import com.erp_maya.notification.repository.NotifPurchaseRepository;
 import com.erp_maya.receivable.dto.AgingDtos.InvoiceRow;
@@ -21,18 +22,26 @@ import java.util.List;
 @Singleton
 public class NotificationService {
 
-    private final DashboardStockRepository stock;
+    private final InventoryAlertService inventoryAlerts;
     private final ReceivableAgingService aging;
     private final NotifPurchaseRepository purchases;
     private final TenantContext tenant;
 
-    public NotificationService(DashboardStockRepository stock, ReceivableAgingService aging,
+    public NotificationService(InventoryAlertService inventoryAlerts, ReceivableAgingService aging,
                                NotifPurchaseRepository purchases, TenantContext tenant) {
-        this.stock = stock;
+        this.inventoryAlerts = inventoryAlerts;
         this.aging = aging;
         this.purchases = purchases;
         this.tenant = tenant;
     }
+
+    /** Tipo de alerta de inventario → tipo de notificación, título y detalle. «attention» queda solo en la pantalla. */
+    private static final String[][] ALERTAS_INVENTARIO = {
+            {"expired", "lot_expired", "%d lote(s) vencido(s) con existencia", "Dalos de baja en Inventario → Alertas"},
+            {"expiring", "expiry", "%d lote(s) vencen pronto", "Úsalos primero o planifica su salida"},
+            {"below_min", "stock_low", "%d producto(s) bajo el mínimo", "Revisa por sucursal y consultorio"},
+            {"reorder", "stock_reorder", "%d producto(s) en punto de reorden", "Es momento de pedir o reabastecer"},
+    };
 
     private static BigDecimal bd(Object v) {
         return v != null ? (BigDecimal) v : BigDecimal.ZERO;
@@ -48,14 +57,16 @@ public class NotificationService {
         Instant now = Instant.now();
         List<Notification> out = new ArrayList<>();
 
-        // Stock bajo
-        for (Object[] r : stock.lowStock(companyId)) {
-            Long pid = (Long) r[0];
-            String name = (String) r[2];
-            out.add(new Notification("stock-" + pid, "stock_low", "Stock bajo: " + name,
-                    "Existencia " + bd(r[3]).stripTrailingZeros().toPlainString()
-                            + " / mínimo " + bd(r[4]).stripTrailingZeros().toPlainString(),
-                    "inventory", now));
+        // Inventario: una línea por tipo de alerta, no una por producto; el
+        // detalle está en Inventario → Alertas. El id lleva la fecha y la
+        // cantidad: si cambia, vuelve a salir como no leída.
+        StockDtos.AlertReport inventario = inventoryAlerts.alerts();
+        String hoy = java.time.LocalDate.now(java.time.ZoneId.of("America/Guatemala")).toString();
+        for (String[] t : ALERTAS_INVENTARIO) {
+            long n = inventario.summary().getOrDefault(t[0], 0L);
+            if (n <= 0) continue;
+            out.add(new Notification("inv-" + t[0] + "-" + hoy + "-" + n, t[1],
+                    String.format(t[2], n), t[3], "inventory?tab=alertas", now));
         }
 
         // CxC vencida

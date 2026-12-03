@@ -38,6 +38,17 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             + "AND (p.reviewStatus IS NULL OR p.reviewStatus = 'pending')")
     List<Product> mismoNombre(Long companyId, String name);
 
+    /**
+     * Productos activos con mínimo general y existencias controladas: los que
+     * alertan con su mínimo de siempre cuando no tienen mínimos por ubicación.
+     */
+    @Query("SELECT p FROM Product p WHERE p.companyId = :companyId AND p.minStock > 0 "
+            + "AND p.tracksStock = TRUE AND p.reviewStatus IS NULL "
+            + "AND (p.status IS NULL OR upper(p.status) <> 'INACTIVE')")
+    List<Product> conMinimoGeneral(Long companyId);
+
+    List<Product> findByCompanyIdAndIdIn(Long companyId, java.util.Collection<Long> ids);
+
     Page<Product> findByCompanyIdAndItemTypeAndNameContainsIgnoreCase(
             Long companyId, String itemType, String name, Pageable pageable);
 

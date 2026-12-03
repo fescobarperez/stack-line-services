@@ -14,6 +14,7 @@ import com.erp_maya.catalog.repository.ProductSupplierPriceRepository;
 import com.erp_maya.catalog.repository.ProductSupplierRepository;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
+import com.erp_maya.inventory.service.StockService;
 import com.erp_maya.partner.domain.Supplier;
 import com.erp_maya.partner.repository.SupplierRepository;
 import io.micronaut.data.model.Page;
@@ -35,17 +36,19 @@ public class ProductService {
     private final ProductSupplierRepository productSuppliers;
     private final ProductSupplierPriceRepository priceHistory;
     private final SupplierRepository suppliers;
+    private final StockService stockService;
     private final TenantContext tenant;
 
     public ProductService(ProductRepository products, CategoryRepository categories,
                           ProductSupplierRepository productSuppliers,
                           ProductSupplierPriceRepository priceHistory, SupplierRepository suppliers,
-                          TenantContext tenant) {
+                          StockService stockService, TenantContext tenant) {
         this.products = products;
         this.categories = categories;
         this.productSuppliers = productSuppliers;
         this.priceHistory = priceHistory;
         this.suppliers = suppliers;
+        this.stockService = stockService;
         this.tenant = tenant;
     }
 
@@ -162,6 +165,59 @@ public class ProductService {
         p.setReviewStatus(Product.REVIEW_PENDING);
         p.setReviewNotes(req.notes() == null || req.notes().isBlank() ? null : req.notes().trim());
         return toResponse(products.save(p));
+    }
+
+    /**
+     * Producto nuevo que trae una factura de compra registrada con el
+     * asistente. Entra con el costo de la factura y sin precio de venta: queda
+     * pendiente de revisión para que alguien le ponga precio, igual que los
+     * que propone el asistente al cotizar.
+     *
+     * @param lotControl none · lot · lot_expiry (si la factura traía lote)
+     */
+    @Transactional
+    public Product createFromPurchase(String name, String unit, Long categoryId, String itemType,
+                                      BigDecimal cost, String lotControl, String notes) {
+        Long companyId = tenant.getCompanyId();
+        Product p = new Product();
+        p.setCompanyId(companyId);
+        p.setSku(skuProvisional(companyId));
+        p.setName(name.trim());
+        p.setItemType(itemType == null || itemType.isBlank() ? "sellable" : itemType.trim());
+        p.setTracksStock(!"service".equals(p.getItemType()));
+        p.setMinStock(BigDecimal.ZERO);
+        p.setPurchaseFactor(BigDecimal.ONE);
+        p.setUnit(unit == null || unit.isBlank() ? "Unidad" : unit.trim());
+        p.setPrice(BigDecimal.ZERO);
+        p.setCost(cost != null && cost.signum() > 0 ? cost : BigDecimal.ZERO);
+        p.setStatus("active");
+        if (categoryId != null) {
+            p.setCategory(resolveCategory(categoryId));
+        }
+        p.setLotControl(lotControl == null || lotControl.isBlank() ? "none" : lotControl);
+        p.setOrigin(Product.ORIGIN_ASSISTANT);
+        p.setReviewStatus(Product.REVIEW_PENDING);
+        p.setReviewNotes(notes == null || notes.isBlank() ? null : notes.trim());
+        return products.save(p);
+    }
+
+    /**
+     * Anota el costo con que el proveedor facturó el producto: crea la
+     * relación si no existía y si existía actualiza su costo (con su historial
+     * de precios). Es lo que después permite reconocer el producto en la
+     * siguiente factura del mismo proveedor.
+     */
+    @Transactional
+    public void rememberSupplierCost(Long productId, Long supplierId, BigDecimal unitCost) {
+        if (unitCost == null || unitCost.signum() <= 0) return;
+        Long companyId = tenant.getCompanyId();
+        BigDecimal costo = unitCost.setScale(2, java.math.RoundingMode.HALF_UP);
+        if (costo.signum() <= 0) return;
+        if (productSuppliers.findByCompanyIdAndProductIdAndSupplierId(companyId, productId, supplierId).isPresent()) {
+            updateSupplier(productId, supplierId, new ProductSupplierDtos.Update(costo, null));
+        } else {
+            addSupplier(productId, new ProductSupplierDtos.Request(supplierId, costo, null));
+        }
     }
 
     /** Aprobar (con precio) o descartar un producto que propuso el asistente. */
@@ -449,6 +505,35 @@ public class ProductService {
         p.setDimensionUnit(!conMedidas ? null
                 : req.dimensionUnit() == null || req.dimensionUnit().isBlank() ? "m" : req.dimensionUnit().trim());
         p.setDescription(descripcion(p.getDescription(), req.description()));
+        // Control de lotes: nulo no lo toca. Quitarlo con existencias en lotes,
+        // o ponerlo a algo sin existencias, se rechaza antes de guardar.
+        if (req.lotControl() != null && !req.lotControl().isBlank()) {
+            String control = req.lotControl().trim().toLowerCase();
+            stockService.checkLotControlChange(p, control);
+            p.setLotControl(control);
+        } else if (p.getLotControl() == null) {
+            p.setLotControl("none");
+        }
+        if (Boolean.FALSE.equals(p.getTracksStock()) && p.usesLots()) {
+            throw new IllegalStateException(p.getName() + " no lleva existencias: no puede manejar lotes");
+        }
+        // Semáforo propio del insumo: nulo = el de la empresa.
+        Integer critico = dias(req.expiryCriticalDays(), "vence pronto");
+        Integer atencion = dias(req.expiryWarningDays(), "atención");
+        if (critico != null && atencion != null && atencion < critico) {
+            throw new IllegalStateException("Los días de atención no pueden ser menos que los de «vence pronto».");
+        }
+        p.setExpiryCriticalDays(critico);
+        p.setExpiryWarningDays(atencion);
+        if (req.vaccine() != null) p.setVaccine(req.vaccine());
+    }
+
+    private static Integer dias(Integer valor, String campo) {
+        if (valor == null) return null;
+        if (valor < 0 || valor > 3650) {
+            throw new IllegalStateException("Los días de «" + campo + "» van de 0 a 3650.");
+        }
+        return valor;
     }
 
     /**
@@ -551,7 +636,10 @@ public class ProductService {
                 p.getHeight(), p.getWidth(), p.getDepth(), p.getDimensionUnit(),
                 p.getOrigin(), p.getReviewStatus(), p.getReviewNotes(), p.getCreatedAt(),
                 p.getImageUpdatedAt() != null ? p.getImageUpdatedAt().toEpochMilli() : null,
-                p.getDescription()
+                p.getDescription(),
+                p.getLotControl() != null ? p.getLotControl() : "none",
+                p.getExpiryCriticalDays(), p.getExpiryWarningDays(),
+                p.isVaccine()
         );
     }
 

@@ -203,11 +203,9 @@ public class ProjectService {
         Branch branch = branches.findByIdAndCompanyId(req.branchId(), companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Sucursal " + req.branchId() + " no encontrada"));
 
-        // applyMovement no valida existencias: sin esto el stock quedaría negativo.
-        String lot = req.batch() != null ? req.batch() : "";
-        BigDecimal onHand = stock
-                .findByCompanyIdAndProductIdAndBranchIdAndBatch(companyId, product.getId(), branch.getId(), lot)
-                .map(ProductStock::getQuantity).orElse(BigDecimal.ZERO);
+        // Sin lotes, applyMovement no valida existencias: sin esto el stock
+        // quedaría negativo. Con lotes, cuenta lo que el FEFO puede tomar.
+        BigDecimal onHand = stockService.available(product, branch, req.batch());
         if (onHand.compareTo(req.quantity()) < 0) {
             throw new IllegalStateException("Existencias insuficientes de " + product.getName()
                     + ": hay " + onHand + " y se piden " + req.quantity());
@@ -220,6 +218,8 @@ public class ProjectService {
         assertAuthorized(p, amount, req.authorizationId());
 
         User user = userId == null ? null : users.findByIdAndCompanyId(userId, companyId).orElse(null);
+        // Con lotes la salida puede repartirse en varios; la partida y el cargo
+        // del proyecto se anclan al primer movimiento.
         var movement = stockService.applyMovement(product, branch, user, "project_consumption",
                 req.quantity().negate(), "project", p.getCode(), req.batch());
 

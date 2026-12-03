@@ -16,4 +16,7 @@ public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice
     Optional<PurchaseInvoice> findByIdAndCompanyId(Long id, Long companyId);
 
     java.util.List<PurchaseInvoice> findByCompanyIdAndProjectId(Long companyId, Long projectId);
+
+    /** El número de factura es único por proveedor: así se detecta una factura ya registrada. */
+    Optional<PurchaseInvoice> findByCompanyIdAndSupplierIdAndDocNumber(Long companyId, Long supplierId, String docNumber);
 }

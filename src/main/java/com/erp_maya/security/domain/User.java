@@ -56,6 +56,17 @@ public class User {
     @Column(name = "auth_level_id")
     private Long authLevelId;
 
+    /** Teléfono, solo dígitos (ver WhatsAppStaffRules). */
+    private String phone;
+
+    /** TINO lo atiende por WhatsApp como personal, con sus permisos. */
+    @Column(name = "whatsapp_staff", nullable = false)
+    private boolean whatsappStaff;
+
+    /** Recibe el resumen de alertas de inventario por WhatsApp. */
+    @Column(name = "whatsapp_alerts", nullable = false)
+    private boolean whatsappAlerts;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
@@ -64,6 +75,12 @@ public class User {
     @Column(name = "updated_at")
     private Instant updatedAt;
 
+    public String getPhone() { return phone; }
+    public void setPhone(String phone) { this.phone = phone; }
+    public boolean isWhatsappStaff() { return whatsappStaff; }
+    public void setWhatsappStaff(boolean whatsappStaff) { this.whatsappStaff = whatsappStaff; }
+    public boolean isWhatsappAlerts() { return whatsappAlerts; }
+    public void setWhatsappAlerts(boolean whatsappAlerts) { this.whatsappAlerts = whatsappAlerts; }
     public Long getManagerId() { return managerId; }
     public void setManagerId(Long managerId) { this.managerId = managerId; }
     public Long getAuthLevelId() { return authLevelId; }

@@ -110,5 +110,9 @@ public final class DefaultPostingTemplates {
             new DefaultTemplate(PostingCase.PROYECTO_CONSUMO, "Consumo de material en proyecto",
                     "El material deja de ser inventario y pasa a costo, en el centro de costo del proyecto.",
                     List.of(new DefaultLine(D, "510101", false, List.of("costo"), "{descripcion}", true),
+                            new DefaultLine(C, "110301", false, List.of("costo"), "{descripcion}", true))),
+            new DefaultTemplate(PostingCase.SALUD_CONSUMO, "Consumo de insumos en la cita",
+                    "Los insumos usados en la cita dejan de ser inventario y pasan a costo.",
+                    List.of(new DefaultLine(D, "510101", false, List.of("costo"), "{descripcion}", true),
                             new DefaultLine(C, "110301", false, List.of("costo"), "{descripcion}", true))));
 }

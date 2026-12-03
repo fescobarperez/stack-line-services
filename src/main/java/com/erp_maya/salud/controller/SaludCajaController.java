@@ -1,6 +1,7 @@
 package com.erp_maya.salud.controller;
 
 import com.erp_maya.salud.dto.CajaDtos;
+import com.erp_maya.salud.dto.SuppliesDtos;
 import com.erp_maya.salud.service.FollowUpService;
 import com.erp_maya.salud.service.SaludAccess;
 import com.erp_maya.salud.service.SaludBillingService;
@@ -138,5 +139,12 @@ public class SaludCajaController {
     @Get("/reports")
     public CajaDtos.Report report(@QueryValue LocalDate from, @QueryValue LocalDate to, Authentication auth) {
         return reports.report(SaludAccess.of(auth), from, to);
+    }
+
+    /** Consumo y costo de insumos por tipo de cita, profesional y producto. */
+    @Get("/reports/supplies")
+    public SuppliesDtos.ConsumptionReport suppliesReport(@QueryValue LocalDate from, @QueryValue LocalDate to,
+                                                         Authentication auth) {
+        return reports.supplies(SaludAccess.of(auth), from, to);
     }
 }

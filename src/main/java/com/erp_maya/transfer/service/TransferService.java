@@ -17,6 +17,7 @@ import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
 import java.time.Instant;
+import java.util.List;
 
 @Singleton
 public class TransferService {
@@ -99,8 +100,11 @@ public class TransferService {
             throw new IllegalStateException("Solo se puede recibir un traslado en tránsito.");
         }
         for (TransferItem item : tr.getItems()) {
-            stockService.applyMovement(item.getProduct(), tr.getToBranch(), null, "transfer",
-                    item.getQuantity(), "transfer", tr.getDocNumber(), "");
+            // Entra a destino con los mismos lotes que salieron de origen: el
+            // vencimiento viaja con el lote.
+            stockService.returnToOrigin(item.getProduct(), tr.getToBranch(), null, "transfer",
+                    item.getQuantity(), "transfer", tr.getDocNumber(),
+                    new StockService.Origin(tr.getFromBranch(), "transfer", List.of(tr.getDocNumber())));
             item.setQtyReceived(item.getQuantity());
         }
         tr.setStatus("completed");

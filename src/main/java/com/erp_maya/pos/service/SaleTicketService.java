@@ -45,6 +45,8 @@ public class SaleTicketService {
 
     private static final ZoneId GUATEMALA = ZoneId.of("America/Guatemala");
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+    /** Origen del descuento de un renglón pagado con saldo a favor (sale_items.discount_source). */
+    private static final String ANTICIPO = "anticipo";
 
     private final SaleRepository sales;
     private final FelDocumentRepository felDocuments;
@@ -93,7 +95,7 @@ public class SaleTicketService {
                     : (noVacio(i.getConcept()) ? i.getConcept() : "Servicio");
             String unidad = i.getProduct() != null ? i.getProduct().getUnit() : null;
             lineas.add(new SaleDtos.TicketLine(nombre, i.getQuantity(), unidad, i.getUnitPrice(),
-                    i.getDiscount(), i.getLineTotal()));
+                    i.getDiscount(), i.getLineTotal(), i.getDiscountSource()));
         }
 
         BigDecimal total = cero(s.getTotal());
@@ -115,7 +117,10 @@ public class SaleTicketService {
                 s.getClient() != null ? s.getClient().getEmail() : null,
                 lineas, sumaLineas, cero(s.getDiscountTotal()), total.subtract(iva), iva,
                 s.getTaxRate(), total, s.getPaymentMethod(), s.isCredit(), fel,
-                s.getStatus(), s.getVoidedAt(), s.getVoidReason());
+                s.getStatus(), s.getVoidedAt(), s.getVoidReason(),
+                s.getPayments().stream()
+                        .map(p -> new SaleDtos.TicketPayment(p.getMethod(), p.getAmount(), p.getReference()))
+                        .toList());
     }
 
     /**
@@ -207,7 +212,9 @@ public class SaleTicketService {
               .append(' ').append(esc(noVacio(l.unit()) ? l.unit() : "u")).append(" x ")
               .append(esc(quetzales(l.unitPrice())));
             if (l.discount() != null && l.discount().signum() > 0) {
-                sb.append(" · desc. ").append(esc(quetzales(l.discount())));
+                // El saldo a favor aplicado no es una rebaja: el anticipo ya se facturó al recibirlo.
+                sb.append(ANTICIPO.equalsIgnoreCase(l.discountSource()) ? " · anticipo " : " · desc. ")
+                  .append(esc(quetzales(l.discount())));
             }
             sb.append("</td></tr>");
         }
@@ -222,6 +229,12 @@ public class SaleTicketService {
           .append(esc(quetzales(t.total()))).append("</td></tr></table>");
         sb.append("<div class=\"sep\"></div><table>");
         fila(sb, "Pago", t.credit() ? "CRÉDITO" : (noVacio(t.paymentMethod()) ? t.paymentMethod().toUpperCase(Locale.ROOT) : "—"));
+        // Pago dividido: cada forma con su monto y su autorización o referencia.
+        for (SaleDtos.TicketPayment p : desglose(t)) {
+            sb.append("<tr><td class=\"s\">&#160;&#160;").append(esc(etiquetaPago(p.method())));
+            if (noVacio(p.reference())) sb.append(" · Ref. ").append(esc(p.reference()));
+            sb.append("</td><td class=\"r s\">").append(esc(quetzales(p.amount()))).append("</td></tr>");
+        }
         sb.append("</table><div class=\"sep\"></div>");
 
         sb.append("<div class=\"c s\">");
@@ -244,7 +257,25 @@ public class SaleTicketService {
     /** Alto del rollo en mm: cabecera, pie y dos renglones por línea vendida. */
     static int altoMm(SaleDtos.Ticket t) {
         int lineas = t.lines() == null ? 0 : t.lines().size();
-        return Math.min(2000, 150 + lineas * 9 + (t.fel() != null ? 10 : 0));
+        return Math.min(2000, 150 + lineas * 9 + desglose(t).size() * 5 + (t.fel() != null ? 10 : 0));
+    }
+
+    /**
+     * Las formas de pago que se detallan: todas si son varias; una sola solo
+     * si lleva autorización o referencia (si no, «Pago» ya lo dice todo).
+     */
+    static List<SaleDtos.TicketPayment> desglose(SaleDtos.Ticket t) {
+        List<SaleDtos.TicketPayment> pagos = t.payments() == null ? List.of() : t.payments();
+        if (t.credit() || pagos.isEmpty()) return List.of();
+        if (pagos.size() == 1 && !noVacio(pagos.get(0).reference())) return List.of();
+        return pagos;
+    }
+
+    /** «tarjeta» → «Tarjeta»: el código guardado, legible en el papel. */
+    static String etiquetaPago(String metodo) {
+        if (!noVacio(metodo)) return "—";
+        String m = metodo.trim().replace('_', ' ');
+        return m.substring(0, 1).toUpperCase(Locale.ROOT) + m.substring(1).toLowerCase(Locale.ROOT);
     }
 
     // ── Apoyo ─────────────────────────────────────────────────────────────

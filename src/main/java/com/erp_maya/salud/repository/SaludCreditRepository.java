@@ -23,5 +23,13 @@ public interface SaludCreditRepository extends JpaRepository<SaludCredit, Long> 
     @Query(value = "SELECT COALESCE(SUM(amount), 0) FROM salud_credits WHERE patient_id = :patientId AND company_id = :companyId",
            nativeQuery = true)
     BigDecimal balance(Long patientId, Long companyId);
+
+    /**
+     * Bloquea a los pacientes hasta el fin de la transacción, para que dos
+     * cobros a la vez no gasten el mismo saldo a favor.
+     */
+    @Query(value = "SELECT id FROM salud_patients WHERE company_id = :companyId AND id IN (:ids) ORDER BY id FOR UPDATE",
+           nativeQuery = true)
+    List<Long> bloquear(Long companyId, List<Long> ids);
 }
 

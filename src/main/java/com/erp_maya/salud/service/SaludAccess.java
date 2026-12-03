@@ -25,6 +25,8 @@ import java.util.Set;
  *   - `salud_billing`: cobros de citas, paquetes y anticipos (lo que ve caja).
  *   - `salud_followup`: la bandeja de controles por agendar.
  *   - `salud_reports`: los reportes de la clínica.
+ *   - `salud_supplies`: los insumos usados en la cita (la recepción los ve
+ *     también con `salud_billing|ver`, para cobrarlos).
  */
 public final class SaludAccess {
 
@@ -42,6 +44,8 @@ public final class SaludAccess {
     public static final String FOLLOWUP = "salud_followup";
     /** Reportes de Salud: citas, inasistencia, ingresos por servicio, controles vencidos. */
     public static final String REPORTS = "salud_reports";
+    /** Insumos de la cita: ver, registrar y cerrar la lista (crear), reabrirla (editar). */
+    public static final String SUPPLIES = "salud_supplies";
 
     public static final String VER = "ver";
     public static final String CREAR = "crear";
@@ -95,6 +99,7 @@ public final class SaludAccess {
             case BILLING -> "los cobros de Salud";
             case FOLLOWUP -> "el seguimiento de controles";
             case REPORTS -> "los reportes de Salud";
+            case SUPPLIES -> "los insumos de la cita";
             default -> "los pacientes";
         };
         String verbo = switch (action) {

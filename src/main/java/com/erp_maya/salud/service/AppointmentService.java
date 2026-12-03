@@ -507,7 +507,8 @@ public class AppointmentService {
                 r.getCancelReason(), r.getCreatedAt(), r.getConfirmedAt(), r.getArrivedAt(), r.getStartedAt(),
                 r.getCompletedAt(), r.getCancelledAt(), AgendaRules.next(r.getStatus()),
                 r.getReminderStatus(), r.getReminderSentAt(), r.getCaseId(), r.getEncounterId(), r.getEncounterStatus(),
-                r.getPlanId(), r.getChargeId(), r.getChargeMethod(), r.getChargeTotal(), r.getTypePrice());
+                r.getPlanId(), r.getChargeId(), r.getChargeMethod(), r.getChargeTotal(), r.getTypePrice(),
+                r.getSuppliesStatus());
     }
 
     static AgendaDtos.BlockView toView(Block b) {

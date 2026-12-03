@@ -98,6 +98,27 @@ public class UserService {
         u.setBranch(resolveBranch(req.branchId()));
         u.setManagerId(req.managerId());
         u.setAuthLevelId(req.authLevelId());
+        // WhatsApp (fase 4b): el teléfono, y si TINO lo atiende o le avisa por ahí.
+        // Sin valor no cambia (otras pantallas no los mandan); "" borra el teléfono.
+        String telefono = req.phone() == null ? u.getPhone() : WhatsAppStaffRules.normalizar(req.phone());
+        boolean personal = req.whatsappStaff() == null ? u.isWhatsappStaff() : req.whatsappStaff();
+        boolean avisos = req.whatsappAlerts() == null ? u.isWhatsappAlerts() : req.whatsappAlerts();
+        if (telefono == null && (personal || avisos)) {
+            throw new IllegalStateException("Para atenderlo o avisarle por WhatsApp, el usuario necesita su teléfono.");
+        }
+        if (telefono != null) {
+            users.findByCompanyIdAndPhoneDigits(tenant.getCompanyId(), WhatsAppStaffRules.ultimos(telefono),
+                            WhatsAppStaffRules.DIGITOS).stream()
+                    .filter(otro -> !otro.getId().equals(u.getId()))
+                    .findFirst()
+                    .ifPresent(otro -> {
+                        throw new IllegalStateException("Ese teléfono ya es de " + otro.getName()
+                                + ": por WhatsApp no se sabría quién escribe.");
+                    });
+        }
+        u.setPhone(telefono);
+        u.setWhatsappStaff(personal);
+        u.setWhatsappAlerts(avisos);
         // Solo re-hashea si viene password (en update se omite para conservar el actual).
         if (req.password() != null && !req.password().isBlank()) {
             u.setPasswordHash(passwordEncoder.encode(req.password()));
@@ -126,12 +147,24 @@ public class UserService {
                 .orElseThrow(() -> new ResourceNotFoundException("Usuario " + id + " no encontrado"));
     }
 
-    /** Reemplaza el alcance por sucursales del usuario. Vacío = sin alcance. */
+    /**
+     * Reemplaza el alcance por sucursales del usuario. Vacío = sin alcance.
+     * Quita solo las que salen y agrega solo las que entran: borrar y volver a
+     * insertar la misma sucursal en la transacción choca con uq_user_branches
+     * (Hibernate inserta antes de borrar).
+     */
     private void applyBranchScope(User u, java.util.List<Long> branchIds) {
         if (branchIds == null) return;
         Long companyId = tenant.getCompanyId();
-        userBranches.deleteAll(userBranches.findByCompanyIdAndUserId(companyId, u.getId()));
-        for (Long bid : branchIds.stream().distinct().toList()) {
+        java.util.Set<Long> pedidas = new java.util.LinkedHashSet<>(branchIds);
+        java.util.List<UserBranch> actuales = userBranches.findByCompanyIdAndUserId(companyId, u.getId());
+        java.util.Set<Long> yaEstan = new java.util.HashSet<>();
+        for (UserBranch ub : actuales) {
+            if (pedidas.contains(ub.getBranchId())) yaEstan.add(ub.getBranchId());
+            else userBranches.delete(ub);
+        }
+        for (Long bid : pedidas) {
+            if (yaEstan.contains(bid)) continue;
             UserBranch ub = new UserBranch();
             ub.setCompanyId(companyId);
             ub.setUserId(u.getId());
@@ -156,6 +189,6 @@ public class UserService {
                 u.getStatus(), u.getLastSeenAt(),
                 u.getManagerId(), managerName,
                 u.getAuthLevelId(), lvl != null ? lvl.getName() : null, lvl != null ? lvl.getRank() : null,
-                scope);
+                scope, u.getPhone(), u.isWhatsappStaff(), u.isWhatsappAlerts());
     }
 }

@@ -16,13 +16,18 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class SaleTicketServiceTest {
 
     private static SaleDtos.Ticket ticket(SaleDtos.TicketFel fel, String docNumber) {
+        return ticket(fel, docNumber, "efectivo", List.of());
+    }
+
+    private static SaleDtos.Ticket ticket(SaleDtos.TicketFel fel, String docNumber, String metodo,
+                                          List<SaleDtos.TicketPayment> pagos) {
         return new SaleDtos.Ticket(7L, "FACT", docNumber, Instant.parse("2026-11-28T05:22:00Z"),
                 "Madera Viva", "Madera Viva, S.A.", "1234567-8", "Km 15 <Carretera>", "+502 3050 8989",
                 "ventas@maderaviva.gt", "Central", "Ana López", "Juan Pérez", "CF", null,
                 List.of(new SaleDtos.TicketLine("Pérgola & deck", new BigDecimal("2.000"), "m2",
-                        new BigDecimal("560"), new BigDecimal("20"), new BigDecimal("1100"))),
+                        new BigDecimal("560"), new BigDecimal("20"), new BigDecimal("1100"), "manual")),
                 new BigDecimal("1120"), new BigDecimal("20"), new BigDecimal("982.14"), new BigDecimal("117.86"),
-                new BigDecimal("12"), new BigDecimal("1100"), "efectivo", false, fel, "paid", null, null);
+                new BigDecimal("12"), new BigDecimal("1100"), metodo, false, fel, "paid", null, null, pagos);
     }
 
     @Test
@@ -89,10 +94,48 @@ class SaleTicketServiceTest {
                 t.legalName(), t.companyNit(), t.companyAddress(), t.companyPhone(), t.companyEmail(), t.branchName(),
                 t.cashier(), t.clientName(), t.clientNit(), t.clientEmail(), t.lines(), t.subtotal(), t.discountTotal(),
                 t.taxableBase(), t.tax(), t.taxRate(), t.total(), t.paymentMethod(), t.credit(), t.fel(),
-                "cancelled", Instant.now(), "Error en el precio");
+                "cancelled", Instant.now(), "Error en el precio", t.payments());
         String html = SaleTicketService.xhtml(anulada);
         assertTrue(html.contains("*** ANULADA ***"));
         assertTrue(html.contains("Motivo: Error en el precio"));
         assertFalse(SaleTicketService.xhtml(t).contains("ANULADA"));
+    }
+
+    private static SaleDtos.TicketPayment pago(String metodo, String monto, String ref) {
+        return new SaleDtos.TicketPayment(metodo, new BigDecimal(monto), ref);
+    }
+
+    @Test
+    void elPagoDivididoSeDesglosa() {
+        SaleDtos.Ticket t = ticket(null, "FAC-000124", "mixto",
+                List.of(pago("efectivo", "600", null), pago("tarjeta", "500", "4455")));
+        String html = SaleTicketService.xhtml(t);
+        assertTrue(html.contains("MIXTO"));
+        assertTrue(html.contains("Efectivo</td><td class=\"r s\">Q 600.00"), html);
+        assertTrue(html.contains("Tarjeta · Ref. 4455</td><td class=\"r s\">Q 500.00"));
+        assertTrue(SaleTicketService.altoMm(t) > SaleTicketService.altoMm(ticket(null, "X")), "el rollo crece con el desglose");
+    }
+
+    @Test
+    void unSoloPagoSeDetallaSoloConReferencia() {
+        assertTrue(SaleTicketService.desglose(ticket(null, "X", "tarjeta", List.of(pago("tarjeta", "1100", null)))).isEmpty());
+        String html = SaleTicketService.xhtml(ticket(null, "X", "transferencia", List.of(pago("transferencia", "1100", "TRX-9"))));
+        assertTrue(html.contains("Transferencia · Ref. TRX-9"));
+        assertEquals("Tarjeta", SaleTicketService.etiquetaPago("TARJETA"));
+    }
+
+    @Test
+    void elSaldoAFavorAplicadoNoSeLeeComoDescuento() {
+        SaleDtos.Ticket base = ticket(null, "X");
+        SaleDtos.Ticket t = new SaleDtos.Ticket(base.saleId(), base.docType(), base.docNumber(), base.saleDate(),
+                base.companyName(), base.legalName(), base.companyNit(), base.companyAddress(), base.companyPhone(),
+                base.companyEmail(), base.branchName(), base.cashier(), base.clientName(), base.clientNit(),
+                base.clientEmail(), List.of(new SaleDtos.TicketLine("Consulta", BigDecimal.ONE, null,
+                        new BigDecimal("250"), new BigDecimal("50"), new BigDecimal("200"), "anticipo")),
+                base.subtotal(), base.discountTotal(), base.taxableBase(), base.tax(), base.taxRate(), base.total(),
+                base.paymentMethod(), false, null, "paid", null, null, List.of());
+        String html = SaleTicketService.xhtml(t);
+        assertTrue(html.contains("1 u x Q 250.00 · anticipo Q 50.00"));
+        assertFalse(html.contains("desc. Q 50.00"));
     }
 }

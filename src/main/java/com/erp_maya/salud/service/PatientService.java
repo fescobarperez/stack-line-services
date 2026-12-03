@@ -504,8 +504,24 @@ public class PatientService {
             e.setNotes(blank(m.notes()));
             medications.save(e);
         }
-        vaccines.deleteByPatientId(p.getId());
+        // Las vacunas que entraron desde los insumos de una cita se conservan:
+        // de ellas solo se cambian dosis y notas. Las anotadas a mano se
+        // reemplazan completas, como siempre.
+        Map<Long, PatientVaccine> deCitas = new HashMap<>();
+        for (PatientVaccine v : vaccines.findByPatientIdOrderById(p.getId())) {
+            if (v.fromSupplies()) deCitas.put(v.getId(), v);
+        }
+        vaccines.deleteByPatientIdAndAppointmentSupplyIdIsNull(p.getId());
         for (PatientDtos.VaccineData v : nn(d.vaccines())) {
+            PatientVaccine deCita = v.id() == null ? null : deCitas.get(v.id());
+            if (deCita != null) {
+                deCita.setDose(blank(v.dose()));
+                deCita.setNotes(blank(v.notes()));
+                vaccines.update(deCita);
+                continue;
+            }
+            // Una de cita que ya no está (se quitó su insumo): no se copia a mano.
+            if (Boolean.TRUE.equals(v.fromSupplies())) continue;
             PatientVaccine e = new PatientVaccine();
             e.setPatientId(p.getId());
             e.setCompanyId(p.getCompanyId());
@@ -567,7 +583,9 @@ public class PatientService {
                 .map(m -> new PatientDtos.MedicationData(m.getName(), m.getDose(), m.getFrequency(), m.getSince(), m.getNotes()))
                 .toList();
         List<PatientDtos.VaccineData> va = vaccines.findByPatientIdOrderById(patientId).stream()
-                .map(v -> new PatientDtos.VaccineData(v.getVaccine(), v.getDose(), v.getAppliedOn(), v.getNotes()))
+                .map(v -> new PatientDtos.VaccineData(v.getId(), v.getVaccine(), v.getDose(), v.getAppliedOn(),
+                        v.getNotes(), v.fromSupplies() ? Boolean.TRUE : null, v.getProductId(), v.getLotCode(),
+                        v.getLotExpiry(), v.getAppointmentId()))
                 .toList();
         if (c == null) {
             return new PatientDtos.ClinicalData(null, null, null, null, null, null, null, null, null, null, null,

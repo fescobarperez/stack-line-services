@@ -128,6 +128,16 @@
     <include file="changes/096_sale_void.sql" relativeToChangelogFile="true"/>
     <include file="changes/097_void_posting_templates.sql" relativeToChangelogFile="true"/>
     <include file="changes/098_account_tree.sql" relativeToChangelogFile="true"/>
+    <include file="changes/099_inventory_lots.sql" relativeToChangelogFile="true"/>
+    <include file="changes/100_stock_locations_alerts.sql" relativeToChangelogFile="true"/>
+    <include file="changes/101_salud_supplies.sql" relativeToChangelogFile="true"/>
+    <include file="changes/102_salud_caja_clinica.sql" relativeToChangelogFile="true"/>
+    <include file="changes/103_sale_payments.sql" relativeToChangelogFile="true"/>
+    <include file="changes/104_salud_type_kits.sql" relativeToChangelogFile="true"/>
+    <include file="changes/105_whatsapp_staff_alerts.sql" relativeToChangelogFile="true"/>
+    <include file="changes/106_vaccines_from_supplies.sql" relativeToChangelogFile="true"/>
+    <include file="changes/107_caja_saldo_a_favor.sql" relativeToChangelogFile="true"/>
+    <include file="changes/108_purchase_registration.sql" relativeToChangelogFile="true"/>
 
     <!-- Catalog ingestion migrations keep their original paths because they
          may already be registered in the shared development database. -->

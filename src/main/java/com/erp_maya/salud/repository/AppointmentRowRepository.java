@@ -28,4 +28,16 @@ public interface AppointmentRowRepository extends GenericRepository<AppointmentR
            nativeQuery = true)
     List<AppointmentRow> search(Long companyId, Instant desde, Instant hasta, long professionalId,
                                 long resourceId, long patientId, String status, int limite);
+
+    /**
+     * La cola de la Caja de la clínica: citas atendidas o en atención, sin
+     * cobro vigente, en el rango. Lo más antiguo primero (lo atrasado arriba).
+     */
+    @Query(value = "SELECT * FROM salud_v_appointments WHERE company_id = :companyId "
+            + "AND starts_at >= :desde AND starts_at < :hasta AND charge_id IS NULL "
+            + "AND status IN ('en_sala', 'en_atencion', 'completada') "
+            + "AND (:professionalId = 0 OR professional_id = :professionalId) "
+            + "ORDER BY starts_at, id LIMIT :limite",
+           nativeQuery = true)
+    List<AppointmentRow> porCobrar(Long companyId, Instant desde, Instant hasta, long professionalId, int limite);
 }

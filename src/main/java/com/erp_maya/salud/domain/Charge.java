@@ -61,6 +61,17 @@ public class Charge {
     @Column(name = "sale_id")
     private Long saleId;
 
+    /** Caja de la clínica (102): el cobro de varias citas con una sola factura. */
+    @Column(name = "group_id")
+    private Long groupId;
+
+    /** Cuánto del total son insumos y servicios extra; el resto es la consulta. */
+    @Column(name = "supplies_amount", nullable = false)
+    private BigDecimal suppliesAmount = BigDecimal.ZERO;
+
+    @Column(name = "extras_amount", nullable = false)
+    private BigDecimal extrasAmount = BigDecimal.ZERO;
+
     @Column(name = "patient_package_id")
     private Long patientPackageId;
 
@@ -149,6 +160,13 @@ public class Charge {
 
     public Long getVoidedBy() { return voidedBy; }
     public void setVoidedBy(Long voidedBy) { this.voidedBy = voidedBy; }
+
+    public Long getGroupId() { return groupId; }
+    public void setGroupId(Long groupId) { this.groupId = groupId; }
+    public BigDecimal getSuppliesAmount() { return suppliesAmount; }
+    public void setSuppliesAmount(BigDecimal v) { this.suppliesAmount = v; }
+    public BigDecimal getExtrasAmount() { return extrasAmount; }
+    public void setExtrasAmount(BigDecimal v) { this.extrasAmount = v; }
 
     public String getVoidReason() { return voidReason; }
     public void setVoidReason(String voidReason) { this.voidReason = voidReason; }

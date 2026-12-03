@@ -74,6 +74,24 @@ public class Product {
     @Column(name = "tracks_stock", nullable = false)
     private Boolean tracksStock = Boolean.TRUE;
 
+    /**
+     * none · lot · lot_expiry. Con lote, toda entrada pide el lote (y su
+     * vencimiento si es lot_expiry) y las salidas salen del que vence primero.
+     */
+    @Column(name = "lot_control", nullable = false)
+    private String lotControl = "none";
+
+    /** Anticipación propia para el semáforo de vencimiento; nula = la de la empresa. */
+    @Column(name = "expiry_critical_days")
+    private Integer expiryCriticalDays;
+
+    @Column(name = "expiry_warning_days")
+    private Integer expiryWarningDays;
+
+    /** Es una vacuna: al cerrar los insumos de una cita, se anota sola en el carnet del paciente. */
+    @Column(name = "is_vaccine", nullable = false)
+    private boolean vaccine;
+
     private String status;
 
     /** manual · assistant (lo propuso el asistente de WhatsApp). */
@@ -156,6 +174,24 @@ public class Product {
     public void setItemType(String itemType) { this.itemType = itemType; }
     public Boolean getTracksStock() { return tracksStock; }
     public void setTracksStock(Boolean tracksStock) { this.tracksStock = tracksStock; }
+    public String getLotControl() { return lotControl; }
+    public void setLotControl(String lotControl) { this.lotControl = lotControl; }
+    public Integer getExpiryCriticalDays() { return expiryCriticalDays; }
+    public void setExpiryCriticalDays(Integer expiryCriticalDays) { this.expiryCriticalDays = expiryCriticalDays; }
+    public Integer getExpiryWarningDays() { return expiryWarningDays; }
+    public void setExpiryWarningDays(Integer expiryWarningDays) { this.expiryWarningDays = expiryWarningDays; }
+    public boolean isVaccine() { return vaccine; }
+    public void setVaccine(boolean vaccine) { this.vaccine = vaccine; }
+
+    /** ¿Lleva control de lotes? Nulo se trata como «no», que es como opera todo lo anterior. */
+    public boolean usesLots() {
+        return lotControl != null && !"none".equals(lotControl);
+    }
+
+    /** ¿Cada lote exige su fecha de vencimiento? */
+    public boolean requiresExpiry() {
+        return "lot_expiry".equals(lotControl);
+    }
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }

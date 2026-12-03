@@ -8,7 +8,7 @@ import io.micronaut.serde.annotation.Serdeable;
  *
  * @param billing    ventas sin DTE autorizado por SAT (sin documento o con error)
  * @param returns    notas de crédito con FEL no autorizada
- * @param inventory  productos con existencia bajo el mínimo (igual que el Dashboard)
+ * @param inventory  alertas de inventario que piden acción (igual que Inventario → Alertas)
  * @param purchases  órdenes de compra pendientes o recibidas parcialmente
  * @param transfers  traslados en borrador o en tránsito
  * @param quotes     cotizaciones que requieren al asesor: prospecto / en armado

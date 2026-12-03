@@ -86,6 +86,9 @@ public class StockCountService {
             Map<Long, Product> productRef = new LinkedHashMap<>();
             for (ProductStock ps : stock.findByCompanyIdAndBranchId(companyId, req.branchId())) {
                 if (ps.getProduct() == null) continue;
+                // La toma es de la bodega de la sucursal: el ajuste se aplica ahí.
+                // Los consultorios tienen sus propias existencias y se cuentan aparte.
+                if (ps.getLocation() != null) continue;
                 Long pid = ps.getProduct().getId();
                 byProduct.merge(pid, ps.getQuantity() != null ? ps.getQuantity() : BigDecimal.ZERO, BigDecimal::add);
                 productRef.putIfAbsent(pid, ps.getProduct());
@@ -134,6 +137,13 @@ public class StockCountService {
         }
         for (StockCountItem item : count.getItems()) {
             BigDecimal diff = item.getDifference();
+            // El conteo es por producto: un faltante sale de los lotes que vencen
+            // primero, pero un sobrante no dice de qué lote es.
+            if (diff != null && diff.signum() > 0 && item.getProduct() != null && item.getProduct().usesLots()) {
+                throw new IllegalStateException("El conteo encontró " + diff.stripTrailingZeros().toPlainString()
+                        + " de más de " + item.getProduct().getName() + ", que maneja lotes. Regístralo como ajuste "
+                        + "de entrada con su lote en Inventario y deja esa diferencia en cero antes de cerrar el conteo.");
+            }
             if (diff != null && diff.compareTo(BigDecimal.ZERO) != 0) {
                 stockService.applyMovement(item.getProduct(), count.getBranch(), null, "adjustment",
                         diff, "stock_count", count.getDocNumber(), "");

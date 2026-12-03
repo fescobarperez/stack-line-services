@@ -58,6 +58,21 @@ public class PurchaseInvoice {
 
     private String status = "open";
 
+    /** Base de la factura (sin impuestos); nula en las capturadas a mano. */
+    private BigDecimal subtotal;
+
+    /** Suma de los impuestos que trae la factura. */
+    @Column(name = "tax_amount")
+    private BigDecimal taxAmount;
+
+    /** Detalle de impuestos en JSON: [{code, name, rate, base, amount}]. */
+    @Column(name = "taxes_json")
+    private String taxesJson;
+
+    /** Número de autorización FEL del documento del proveedor. */
+    @Column(name = "fel_authorization")
+    private String felAuthorization;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
@@ -98,4 +113,16 @@ public class PurchaseInvoice {
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+
+    public BigDecimal getSubtotal() { return subtotal; }
+    public void setSubtotal(BigDecimal subtotal) { this.subtotal = subtotal; }
+
+    public BigDecimal getTaxAmount() { return taxAmount; }
+    public void setTaxAmount(BigDecimal taxAmount) { this.taxAmount = taxAmount; }
+
+    public String getTaxesJson() { return taxesJson; }
+    public void setTaxesJson(String taxesJson) { this.taxesJson = taxesJson; }
+
+    public String getFelAuthorization() { return felAuthorization; }
+    public void setFelAuthorization(String felAuthorization) { this.felAuthorization = felAuthorization; }
 }

@@ -13,4 +13,7 @@ public interface CompanySettingRepository extends JpaRepository<CompanySetting, 
     List<CompanySetting> findByCompanyId(Long companyId);
 
     Optional<CompanySetting> findByCompanyIdAndSettingKey(Long companyId, String settingKey);
+
+    /** Las empresas que tienen ese ajuste con ese valor (p. ej. un aviso encendido). */
+    List<CompanySetting> findBySettingKeyAndSettingValue(String settingKey, String settingValue);
 }

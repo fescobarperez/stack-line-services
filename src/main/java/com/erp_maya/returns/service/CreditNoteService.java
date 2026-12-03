@@ -20,6 +20,7 @@ import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.UUID;
 
 /** Devoluciones. Al emitir la nota de crédito reingresa el stock devuelto. */
@@ -106,10 +107,17 @@ public class CreditNoteService {
         CreditNote saved = notes.save(note);
 
         // Reingresa el stock a la sucursal de la venta original (si hay).
+        // A los lotes de los que salió la venta, menos lo que ya regresó por
+        // notas de crédito anteriores de la misma venta.
         if (sale != null && sale.getBranch() != null) {
+            List<String> anteriores = notes.findByCompanyIdAndSaleId(companyId, sale.getId()).stream()
+                    .map(CreditNote::getDocNumber).filter(d -> d != null && !d.isBlank()).toList();
             for (CreditNoteItem item : saved.getItems()) {
-                stockService.applyMovement(item.getProduct(), sale.getBranch(), null, "return",
-                        item.getQuantity(), "credit_note", saved.getDocNumber(), "");
+                if (item.getProduct() == null) continue;   // renglón sin producto: no hay existencia que devolver
+                stockService.returnToOrigin(item.getProduct(), sale.getBranch(), null, "return",
+                        item.getQuantity(), "credit_note", saved.getDocNumber(),
+                        new StockService.Origin(sale.getBranch(), "sale", List.of(sale.getDocNumber()),
+                                "credit_note", anteriores));
             }
         }
         return toResponse(saved);

@@ -53,6 +53,16 @@ public class StockMovement {
     @Column(name = "ref_id")
     private String refId;
 
+    /** De qué lote entró o salió; nulo en productos sin control de lotes. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "lot_id")
+    private StockLot lot;
+
+    /** El consultorio u otra ubicación; nula = la bodega de la sucursal. */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "location_id")
+    private StockLocation location;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
@@ -83,6 +93,12 @@ public class StockMovement {
 
     public String getRefId() { return refId; }
     public void setRefId(String refId) { this.refId = refId; }
+
+    public StockLot getLot() { return lot; }
+    public void setLot(StockLot lot) { this.lot = lot; }
+
+    public StockLocation getLocation() { return location; }
+    public void setLocation(StockLocation location) { this.location = location; }
 
     public Instant getCreatedAt() { return createdAt; }
 }

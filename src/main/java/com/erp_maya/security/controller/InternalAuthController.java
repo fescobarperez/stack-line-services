@@ -3,6 +3,7 @@ package com.erp_maya.security.controller;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.security.dto.ServiceTokenDtos;
 import com.erp_maya.security.service.ServiceTokenService;
+import com.erp_maya.security.service.StaffTokenService;
 import io.micronaut.core.annotation.Nullable;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
@@ -28,9 +29,11 @@ import java.util.Map;
 public class InternalAuthController {
 
     private final ServiceTokenService service;
+    private final StaffTokenService staff;
 
-    public InternalAuthController(ServiceTokenService service) {
+    public InternalAuthController(ServiceTokenService service, StaffTokenService staff) {
         this.service = service;
+        this.staff = staff;
     }
 
     @Post("/service-token")
@@ -42,6 +45,28 @@ public class InternalAuthController {
         }
         try {
             return HttpResponse.ok(service.emitir(request.companyId()));
+        } catch (ResourceNotFoundException e) {
+            return HttpResponse.notFound(Map.of("code", "COMPANY_NOT_FOUND"));
+        } catch (ServiceTokenService.EmpresaNoHabilitadaException e) {
+            return HttpResponse.status(HttpStatus.FORBIDDEN).body(Map.of("code", "COMPANY_DISABLED"));
+        }
+    }
+
+    /**
+     * ¿Quien escribe al WhatsApp de la empresa es del personal? Si lo es, su
+     * token corto (con sus permisos); si no, 404 {@code NOT_STAFF}.
+     */
+    @Post("/staff-token")
+    @ExecuteOn(TaskExecutors.BLOCKING)
+    public HttpResponse<?> staffToken(@Nullable @Header("X-Api-Key") String apiKey,
+                                      @Valid @Body ServiceTokenDtos.StaffRequest request) {
+        if (!service.llaveValida(apiKey)) {
+            return HttpResponse.unauthorized();
+        }
+        try {
+            return staff.emitir(request.companyId(), request.phone())
+                    .<HttpResponse<?>>map(HttpResponse::ok)
+                    .orElseGet(() -> HttpResponse.notFound(Map.of("code", "NOT_STAFF")));
         } catch (ResourceNotFoundException e) {
             return HttpResponse.notFound(Map.of("code", "COMPANY_NOT_FOUND"));
         } catch (ServiceTokenService.EmpresaNoHabilitadaException e) {

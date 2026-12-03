@@ -36,7 +36,14 @@ public record ProductResponse(
         Instant createdAt,
         /** Nulo sin foto; si no, va en ?v= de GET /api/products/{id}/image. */
         Long imageVersion,
-        String description
+        String description,
+        /** none · lot · lot_expiry. */
+        String lotControl,
+        /** Anticipación propia del semáforo de vencimiento; nula = la de la empresa. */
+        Integer expiryCriticalDays,
+        Integer expiryWarningDays,
+        /** Es una vacuna: pasa sola al carnet del paciente. */
+        boolean vaccine
 ) {
 
     @Serdeable

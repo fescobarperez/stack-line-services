@@ -1,11 +1,14 @@
 package com.erp_maya.pos.dto;
 
+import io.micronaut.core.annotation.Creator;
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.serde.annotation.Serdeable;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -34,7 +37,34 @@ public final class SaleDtos {
                           String reason, Long clientId, Long branchId, Long userId,
                           Long cashRegisterId, String paymentMethod, String status,
                           Boolean credit, BigDecimal discountTotal, Long authorizationId,
-                          Long projectId, @NotEmpty @Valid List<ItemRequest> items) {}
+                          Long projectId, @NotEmpty @Valid List<ItemRequest> items,
+                          /**
+                           * Pago dividido (103): varias formas que suman el total. Sin
+                           * valor, toda la venta se pagó con `paymentMethod`, como siempre.
+                           */
+                          @Nullable @Valid List<PaymentRequest> payments) {
+
+        @Creator
+        public Request {}
+
+        /** La firma de antes, sin pago dividido. */
+        public Request(String docNumber, String docType, String series, Long relatedSaleId,
+                       String reason, Long clientId, Long branchId, Long userId,
+                       Long cashRegisterId, String paymentMethod, String status,
+                       Boolean credit, BigDecimal discountTotal, Long authorizationId,
+                       Long projectId, List<ItemRequest> items) {
+            this(docNumber, docType, series, relatedSaleId, reason, clientId, branchId, userId, cashRegisterId,
+                    paymentMethod, status, credit, discountTotal, authorizationId, projectId, items, null);
+        }
+    }
+
+    /** Una forma de pago: efectivo, tarjeta, transferencia o cheque, con su monto y referencia. */
+    @Serdeable
+    public record PaymentRequest(@NotBlank String method, @NotNull BigDecimal amount,
+                                 @Nullable @Size(max = 60) String reference) {}
+
+    @Serdeable
+    public record PaymentResponse(String method, BigDecimal amount, @Nullable String reference) {}
 
     /** Quién recibió el impreso original. Vacío = lo recibió el cliente. */
     @Serdeable
@@ -53,7 +83,9 @@ public final class SaleDtos {
                            boolean credit, Long projectId,
                            Instant deliveredAt, String deliveredTo,
                            String status, List<ItemResponse> items,
-                           Instant voidedAt, String voidReason) {}
+                           Instant voidedAt, String voidReason,
+                           /** Pago dividido; vacío si se pagó con una sola forma. */
+                           List<PaymentResponse> payments) {}
 
     /** Anular una venta: el motivo es obligatorio (auditoría y SAT). */
     @Serdeable
@@ -64,7 +96,13 @@ public final class SaleDtos {
     /** Un renglón del ticket, ya con el nombre que se imprime. */
     @Serdeable
     public record TicketLine(String description, BigDecimal quantity, String unit,
-                             BigDecimal unitPrice, BigDecimal discount, BigDecimal total) {}
+                             BigDecimal unitPrice, BigDecimal discount, BigDecimal total,
+                             /** De dónde viene el descuento: none, promo, manual o anticipo (saldo a favor aplicado). */
+                             String discountSource) {}
+
+    /** Una forma de pago de la venta, para el desglose del ticket (pago dividido). */
+    @Serdeable
+    public record TicketPayment(String method, BigDecimal amount, String reference) {}
 
     /** El DTE de la venta, si se certificó. */
     @Serdeable
@@ -85,7 +123,9 @@ public final class SaleDtos {
                          List<TicketLine> lines, BigDecimal subtotal, BigDecimal discountTotal,
                          BigDecimal taxableBase, BigDecimal tax, BigDecimal taxRate, BigDecimal total,
                          String paymentMethod, boolean credit, TicketFel fel,
-                         String status, Instant voidedAt, String voidReason) {}
+                         String status, Instant voidedAt, String voidReason,
+                         /** Las formas de pago guardadas (103); vacío si se pagó todo con paymentMethod. */
+                         List<TicketPayment> payments) {}
 
     @Serdeable
     public record SendTicketRequest(@NotBlank @Email String to) {}

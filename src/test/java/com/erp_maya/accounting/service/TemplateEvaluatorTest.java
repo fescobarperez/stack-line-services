@@ -170,9 +170,11 @@ class TemplateEvaluatorTest {
      */
     @Test
     void laMigracionSiembraLoMismoQueJava() throws IOException {
-        // Las plantillas por defecto se siembran en 095 (venta, cobro, proyecto) y 097 (anulación).
+        // Las plantillas por defecto se siembran en 095 (venta, cobro, proyecto), 097 (anulación)
+        // y 101 (consumo de insumos en la cita).
         StringBuilder todo = new StringBuilder();
-        for (String archivo : List.of("095_journal_templates.sql", "097_void_posting_templates.sql")) {
+        for (String archivo : List.of("095_journal_templates.sql", "097_void_posting_templates.sql",
+                "101_salud_supplies.sql")) {
             try (InputStream in = getClass().getResourceAsStream("/db/changelog/changes/" + archivo)) {
                 assertTrue(in != null, "no se encontró la migración " + archivo);
                 todo.append(new String(in.readAllBytes(), StandardCharsets.UTF_8)).append('\n');

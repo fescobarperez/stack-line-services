@@ -21,9 +21,13 @@ import java.util.Optional;
 public enum PostingCase {
 
     POS_VENTA_CONTADO("pos.venta.contado", "Venta POS de contado", "Ventas",
-            List.of(new Amount("total", "Total"), new Amount("base", "Base sin IVA"), new Amount("iva", "IVA")),
+            List.of(new Amount("total", "Total"), new Amount("base", "Base sin IVA"), new Amount("iva", "IVA"),
+                    // Por medio de pago (pago dividido, 103): suman el total.
+                    new Amount("efectivo", "En efectivo"), new Amount("tarjeta", "Con tarjeta"),
+                    new Amount("transferencia", "Por transferencia"), new Amount("cheque", "Con cheque")),
             null,
-            ejemplo("total", "112.00", "base", "100.00", "iva", "12.00")),
+            ejemplo("total", "112.00", "base", "100.00", "iva", "12.00",
+                    "efectivo", "40.00", "tarjeta", "30.00", "transferencia", "22.00", "cheque", "20.00")),
 
     POS_VENTA_CREDITO("pos.venta.credito", "Venta POS al crédito", "Ventas",
             List.of(new Amount("total", "Total"), new Amount("base", "Base sin IVA"), new Amount("iva", "IVA")),
@@ -36,9 +40,13 @@ public enum PostingCase {
      * configura como cualquier otra (p. ej. a una cuenta de devoluciones).
      */
     POS_ANULACION_CONTADO("pos.anulacion.contado", "Anulación de venta de contado", "Ventas",
-            List.of(new Amount("total", "Total"), new Amount("base", "Base sin IVA"), new Amount("iva", "IVA")),
+            List.of(new Amount("total", "Total"), new Amount("base", "Base sin IVA"), new Amount("iva", "IVA"),
+                    // Por medio de pago (pago dividido, 103): suman el total.
+                    new Amount("efectivo", "En efectivo"), new Amount("tarjeta", "Con tarjeta"),
+                    new Amount("transferencia", "Por transferencia"), new Amount("cheque", "Con cheque")),
             null,
-            ejemplo("total", "112.00", "base", "100.00", "iva", "12.00")),
+            ejemplo("total", "112.00", "base", "100.00", "iva", "12.00",
+                    "efectivo", "40.00", "tarjeta", "30.00", "transferencia", "22.00", "cheque", "20.00")),
 
     POS_ANULACION_CREDITO("pos.anulacion.credito", "Anulación de venta al crédito", "Ventas",
             List.of(new Amount("total", "Total"), new Amount("base", "Base sin IVA"), new Amount("iva", "IVA")),
@@ -52,6 +60,15 @@ public enum PostingCase {
 
     PROYECTO_CONSUMO("proyecto.consumo", "Consumo de material en proyecto", "Proyectos",
             List.of(new Amount("costo", "Costo del material")),
+            null,
+            ejemplo("costo", "100.00")),
+
+    /**
+     * Insumos usados en una cita de Salud, al cerrar su lista: salen del
+     * inventario al costo promedio. Al reabrir la lista se reversa.
+     */
+    SALUD_CONSUMO("salud.consumo", "Consumo de insumos en la cita", "Salud",
+            List.of(new Amount("costo", "Costo de los insumos")),
             null,
             ejemplo("costo", "100.00"));
 

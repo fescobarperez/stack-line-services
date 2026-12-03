@@ -28,7 +28,20 @@ public class SaludSettingsService {
     public AgendaDtos.SettingsView get(SaludAccess.Actor actor) {
         actor.require(AGENDA, VER);
         return settings.findById(tenant.getCompanyId()).map(SaludSettingsService::toView)
-                .orElse(new AgendaDtos.SettingsView(true, 24, true, 2));
+                .orElse(new AgendaDtos.SettingsView(true, 24, true, 2, true, RESPONSABLE, true));
+    }
+
+    public static final String RESPONSABLE = "responsable";
+    public static final String PACIENTE = "paciente";
+
+    /** Los ajustes de la caja, sin pedir permiso: los usa la caja misma. */
+    public record Billing(boolean requireSuppliesClosed, String billToDefault, boolean applyCreditDefault) {}
+
+    @Transactional
+    public Billing billing() {
+        return settings.findById(tenant.getCompanyId())
+                .map(s -> new Billing(s.isRequireSuppliesClosed(), s.getBillToDefault(), s.isApplyCreditDefault()))
+                .orElse(new Billing(true, RESPONSABLE, true));
     }
 
     @Transactional
@@ -45,11 +58,21 @@ public class SaludSettingsService {
         s.setReminderHours(AgendaRules.reminderHours(req.reminderHours()));
         if (req.controlRemindersEnabled() != null) s.setControlRemindersEnabled(req.controlRemindersEnabled());
         if (req.controlReminderDays() != null) s.setControlReminderDays(CajaRules.controlReminderDays(req.controlReminderDays()));
+        if (req.requireSuppliesClosed() != null) s.setRequireSuppliesClosed(req.requireSuppliesClosed());
+        if (req.applyCreditDefault() != null) s.setApplyCreditDefault(req.applyCreditDefault());
+        if (req.billToDefault() != null) {
+            String v = req.billToDefault().trim().toLowerCase();
+            if (!RESPONSABLE.equals(v) && !PACIENTE.equals(v)) {
+                throw new IllegalStateException("A quién se factura por defecto: «responsable» o «paciente».");
+            }
+            s.setBillToDefault(v);
+        }
         return toView(nuevo ? settings.save(s) : settings.update(s));
     }
 
     private static AgendaDtos.SettingsView toView(SaludSettings s) {
         return new AgendaDtos.SettingsView(s.isRemindersEnabled(), s.getReminderHours(),
-                s.isControlRemindersEnabled(), s.getControlReminderDays());
+                s.isControlRemindersEnabled(), s.getControlReminderDays(),
+                s.isRequireSuppliesClosed(), s.getBillToDefault(), s.isApplyCreditDefault());
     }
 }

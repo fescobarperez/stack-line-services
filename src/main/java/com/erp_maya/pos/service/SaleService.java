@@ -20,6 +20,7 @@ import com.erp_maya.inventory.service.StockService;
 import com.erp_maya.partner.repository.ClientRepository;
 import com.erp_maya.pos.domain.CashRegister;
 import com.erp_maya.pos.domain.Sale;
+import com.erp_maya.pos.domain.SalePayment;
 import com.erp_maya.pos.domain.SaleItem;
 import com.erp_maya.pos.dto.SaleDtos;
 import com.erp_maya.marketing.domain.PromotionUsage;
@@ -38,6 +39,7 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Set;
+import java.util.List;
 import java.util.Map;
 
 /** Ventas del POS: crea la venta con su detalle, descuenta stock y cuadra la caja. */
@@ -248,6 +250,22 @@ public class SaleService {
         assertBillable(req.projectId(), sale, req.authorizationId());
         sale.setTax(tax);
         sale.setSubtotal(total.subtract(tax));
+
+        // Pago dividido (103): las formas de pago suman el total; con varias,
+        // la venta dice «mixto». Sin ellas, todo se pagó con paymentMethod.
+        List<SalePaymentRules.Pago> pagos = null;
+        if (req.payments() != null && !req.payments().isEmpty()) {
+            if (credit) throw new IllegalStateException("Una venta al crédito no lleva formas de pago.");
+            pagos = SalePaymentRules.validar(req.payments(), total);
+            sale.setPaymentMethod(SalePaymentRules.resumen(pagos));
+            for (SalePaymentRules.Pago p : pagos) {
+                SalePayment sp = new SalePayment();
+                sp.setMethod(p.method());
+                sp.setAmount(p.amount());
+                sp.setReference(p.reference());
+                sale.addPayment(sp);
+            }
+        }
         Sale saved = sales.save(sale);
 
         // Uso de promociones: hasta ahora esta tabla no se alimentaba de ventas
@@ -275,11 +293,11 @@ public class SaleService {
         // ninguno. Cuando se cobre, será un abono con su propio recibo.
         if (register != null && !credit) {
             register.setSalesTotal(register.getSalesTotal().add(total));
-            if ("efectivo".equalsIgnoreCase(req.paymentMethod())) {
-                register.setSalesCash(register.getSalesCash().add(total));
-            } else if (req.paymentMethod() != null && req.paymentMethod().toLowerCase().contains("tarjeta")) {
-                register.setSalesCard(register.getSalesCard().add(total));
-            }
+            // Cada pago a su medio: el efectivo es lo que se arquea en la gaveta.
+            Map<String, BigDecimal> medios = pagos != null ? SalePaymentRules.porMedio(pagos)
+                    : SalePaymentRules.porMedio(req.paymentMethod(), total);
+            register.setSalesCash(register.getSalesCash().add(medios.get(SalePaymentRules.EFECTIVO)));
+            register.setSalesCard(register.getSalesCard().add(medios.get(SalePaymentRules.TARJETA)));
             registers.update(register);
         }
 
@@ -351,8 +369,26 @@ public class SaleService {
         // La NCRE pasa los montos en negativo, como antes: la misma plantilla
         // le invierte los signos.
         PostingCase caso = sale.isCredit() ? PostingCase.POS_VENTA_CREDITO : PostingCase.POS_VENTA_CONTADO;
-        posting.postCase(caso, "sale", sale.getId(), LocalDate.now(), desc, ref, null,
-                Map.of("total", total, "base", base, "iva", tax), null, cc);
+        Map<String, BigDecimal> montos = new java.util.HashMap<>(Map.of("total", total, "base", base, "iva", tax));
+        // De contado, también el monto por medio de pago (103): la plantilla
+        // puede mandar la tarjeta o la transferencia a su banco.
+        if (!sale.isCredit()) montos.putAll(medios(sale, total));
+        posting.postCase(caso, "sale", sale.getId(), LocalDate.now(), desc, ref, null, montos, null, cc);
+    }
+
+    /**
+     * El monto de la venta por medio de pago: de sus formas de pago si se
+     * dividió, o todo al medio de la venta. Con el signo de `total` (una NCRE
+     * lo trae negativo).
+     */
+    static Map<String, BigDecimal> medios(Sale sale, BigDecimal total) {
+        if (sale.getPayments() == null || sale.getPayments().isEmpty()) {
+            return SalePaymentRules.porMedio(sale.getPaymentMethod(), total);
+        }
+        Map<String, BigDecimal> m = SalePaymentRules.porMedio(sale.getPayments().stream()
+                .map(p -> new SalePaymentRules.Pago(p.getMethod(), p.getAmount(), p.getReference())).toList());
+        if (total.signum() < 0) m.replaceAll((k, v) -> v.negate());
+        return m;
     }
 
     /** El centro de costo del proyecto, para que los reportes filtren por él. */
@@ -442,6 +478,8 @@ public class SaleService {
                 s.getCashRegister() != null ? s.getCashRegister().getId() : null,
                 s.getSaleDate(), s.getPaymentMethod(), s.getSubtotal(), s.getTax(), s.getTaxRate(), s.getTotal(), signedOf(s), s.isCredit(), s.getProjectId(),
                 s.getDeliveredAt(), s.getDeliveredTo(),
-                s.getStatus(), items, s.getVoidedAt(), s.getVoidReason());
+                s.getStatus(), items, s.getVoidedAt(), s.getVoidReason(),
+                s.getPayments() == null ? List.of() : s.getPayments().stream()
+                        .map(p -> new SaleDtos.PaymentResponse(p.getMethod(), p.getAmount(), p.getReference())).toList());
     }
 }

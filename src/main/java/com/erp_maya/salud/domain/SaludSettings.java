@@ -30,6 +30,18 @@ public class SaludSettings {
     @Column(name = "control_reminder_days", nullable = false)
     private int controlReminderDays = 2;
 
+    /** Caja de la clínica (102): facturar solo con la lista de insumos cerrada. */
+    @Column(name = "require_supplies_closed", nullable = false)
+    private boolean requireSuppliesClosed = true;
+
+    /** A quién se factura por defecto: responsable (de pago) o paciente. */
+    @Column(name = "bill_to_default", nullable = false)
+    private String billToDefault = "responsable";
+
+    /** La Caja de la clínica propone aplicar el saldo a favor del paciente (107). */
+    @Column(name = "apply_credit_default", nullable = false)
+    private boolean applyCreditDefault = true;
+
     @UpdateTimestamp
     @Column(name = "updated_at")
     private Instant updatedAt;
@@ -48,6 +60,15 @@ public class SaludSettings {
 
     public int getControlReminderDays() { return controlReminderDays; }
     public void setControlReminderDays(int v) { this.controlReminderDays = v; }
+
+    public boolean isRequireSuppliesClosed() { return requireSuppliesClosed; }
+    public void setRequireSuppliesClosed(boolean v) { this.requireSuppliesClosed = v; }
+
+    public String getBillToDefault() { return billToDefault; }
+    public void setBillToDefault(String v) { this.billToDefault = v; }
+
+    public boolean isApplyCreditDefault() { return applyCreditDefault; }
+    public void setApplyCreditDefault(boolean v) { this.applyCreditDefault = v; }
 
     public Instant getUpdatedAt() { return updatedAt; }
 }

@@ -22,6 +22,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @Singleton
@@ -123,11 +124,14 @@ public class PurchaseOrderService {
     public PurchaseOrderDtos.Response receive(Long id, PurchaseOrderDtos.ReceiveRequest req) {
         PurchaseOrder po = find(id);
         Map<Long, BigDecimal> requested = new HashMap<>();
+        Map<Long, List<PurchaseOrderDtos.ReceiptLot>> lotesPorRenglon = new HashMap<>();
         if (req != null && req.items() != null) {
             for (PurchaseOrderDtos.ReceiptItem ri : req.items()) {
                 requested.put(ri.itemId(), ri.quantity());
+                if (ri.lots() != null && !ri.lots().isEmpty()) lotesPorRenglon.put(ri.itemId(), ri.lots());
             }
         }
+        Long proveedor = po.getSupplier() != null ? po.getSupplier().getId() : null;
 
         for (PurchaseOrderItem item : po.getItems()) {
             BigDecimal pending = item.getQtyOrdered().subtract(item.getQtyReceived());
@@ -154,8 +158,29 @@ public class PurchaseOrderService {
             if (product != null) {
                 product.setAvgCost(newAverageCost(product, qtyStock, costPerStockUnit));
             }
-            stockService.applyMovement(product, po.getBranch(), null, "reception",
-                    qtyStock, "purchase", po.getDocNumber(), "");
+            if (product != null && product.usesLots()) {
+                // Con lotes, lo que entra se reparte en los lotes que trae la factura.
+                List<PurchaseOrderDtos.ReceiptLot> lotes = lotesPorRenglon.get(item.getId());
+                if (lotes == null) {
+                    throw new IllegalStateException(product.getName() + " maneja lotes: indica el lote"
+                            + (product.requiresExpiry() ? " y el vencimiento" : "") + " de lo que recibes.");
+                }
+                BigDecimal suma = lotes.stream().map(PurchaseOrderDtos.ReceiptLot::quantity)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                if (suma.compareTo(delta) != 0 || lotes.stream().anyMatch(l -> l.quantity().signum() <= 0)) {
+                    throw new IllegalStateException("Los lotes de " + product.getName() + " suman "
+                            + suma.stripTrailingZeros().toPlainString() + " y se reciben "
+                            + delta.stripTrailingZeros().toPlainString() + ": deben coincidir, con cantidades mayores a cero.");
+                }
+                for (PurchaseOrderDtos.ReceiptLot l : lotes) {
+                    stockService.move(product, po.getBranch(), null, "reception", l.quantity().multiply(factor),
+                            "purchase", po.getDocNumber(),
+                            new StockService.LotRef(null, l.code(), l.expiry(), proveedor));
+                }
+            } else {
+                stockService.applyMovement(product, po.getBranch(), null, "reception",
+                        qtyStock, "purchase", po.getDocNumber(), "");
+            }
             item.setQtyReceived(item.getQtyReceived().add(delta));
         }
 
@@ -202,7 +227,9 @@ public class PurchaseOrderService {
         var items = po.getItems().stream().map(i -> new PurchaseOrderDtos.ItemResponse(
                 i.getId(), i.getProduct() != null ? i.getProduct().getId() : null,
                 i.getProduct() != null ? i.getProduct().getName() : null,
-                i.getQtyOrdered(), i.getQtyReceived(), i.getUnitCost())).toList();
+                i.getQtyOrdered(), i.getQtyReceived(), i.getUnitCost(),
+                i.getProduct() != null && i.getProduct().getLotControl() != null
+                        ? i.getProduct().getLotControl() : "none")).toList();
         return new PurchaseOrderDtos.Response(po.getId(), po.getDocNumber(),
                 po.getSupplier() != null ? po.getSupplier().getId() : null,
                 po.getSupplier() != null ? po.getSupplier().getName() : null,
