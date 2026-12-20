@@ -46,6 +46,8 @@ services:
       DB_USER: ${DB_USER:-erp_maya}
       DB_PASSWORD: ${DB_PASSWORD:?}
       JWT_SECRET: ${JWT_SECRET:?define JWT_SECRET in deploy/.env}
+      CREDENTIALS_KEY: ${CREDENTIALS_KEY:-}
+      PERMISSIONS_MODE: ${PERMISSIONS_MODE:-audit}
       ERP_SEED_ENABLED: "${SEED_ENABLED:-true}"
       ERP_SEED_COMPANY_CODE: ${SEED_COMPANY_CODE:?define SEED_COMPANY_CODE in deploy/.env}
       ERP_SEED_COMPANY_NAME: ${SEED_COMPANY_NAME:-Stackline}

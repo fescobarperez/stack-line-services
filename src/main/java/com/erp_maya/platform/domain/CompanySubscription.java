@@ -48,6 +48,10 @@ public class CompanySubscription {
     @Column(name = "max_ai_messages_per_month")
     private Integer maxAiMessagesPerMonth;
 
+    /** audit / enforce; null = el modo por defecto del servidor (erp.permissions.default-mode). */
+    @Column(name = "permissions_mode")
+    private String permissionsMode;
+
     @Column(name = "updated_by")
     private String updatedBy;
 
@@ -73,6 +77,8 @@ public class CompanySubscription {
     public void setMaxFelPerMonth(Integer maxFelPerMonth) { this.maxFelPerMonth = maxFelPerMonth; }
     public Integer getMaxAiMessagesPerMonth() { return maxAiMessagesPerMonth; }
     public void setMaxAiMessagesPerMonth(Integer v) { this.maxAiMessagesPerMonth = v; }
+    public String getPermissionsMode() { return permissionsMode; }
+    public void setPermissionsMode(String permissionsMode) { this.permissionsMode = permissionsMode; }
     public String getUpdatedBy() { return updatedBy; }
     public void setUpdatedBy(String updatedBy) { this.updatedBy = updatedBy; }
 }

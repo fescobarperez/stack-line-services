@@ -12,6 +12,7 @@ public final class RoleDtos {
     @Serdeable
     public record Request(@NotBlank String name, String description, List<String> permissions) {}
 
+    /** @param assistant es el rol del asistente (TINO con clientes): se edita, pero no se borra. */
     @Serdeable
-    public record Response(Long id, String name, String description, List<String> permissions) {}
+    public record Response(Long id, String name, String description, List<String> permissions, boolean assistant) {}
 }

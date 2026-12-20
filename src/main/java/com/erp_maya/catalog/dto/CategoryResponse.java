@@ -7,6 +7,7 @@ public record CategoryResponse(
         Long id,
         String name,
         String icon,
-        Long parentId
+        Long parentId,
+        String color
 ) {
 }

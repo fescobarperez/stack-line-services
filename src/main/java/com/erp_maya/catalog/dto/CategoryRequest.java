@@ -7,6 +7,7 @@ import jakarta.validation.constraints.NotBlank;
 public record CategoryRequest(
         @NotBlank String name,
         String icon,
-        Long parentId
+        Long parentId,
+        String color
 ) {
 }

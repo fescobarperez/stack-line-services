@@ -30,6 +30,9 @@ public class Category {
 
     private String icon;
 
+    /** Fondo del ícono: hexadecimal #RRGGBB o null. */
+    private String color;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
@@ -52,6 +55,9 @@ public class Category {
 
     public String getIcon() { return icon; }
     public void setIcon(String icon) { this.icon = icon; }
+
+    public String getColor() { return color; }
+    public void setColor(String color) { this.color = color; }
 
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }

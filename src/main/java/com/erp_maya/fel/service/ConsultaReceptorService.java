@@ -1,0 +1,132 @@
+package com.erp_maya.fel.service;
+
+import com.erp_maya.common.TenantContext;
+import com.erp_maya.fel.digifact.DigifactClient;
+import com.erp_maya.fel.dto.FelSettingsDtos;
+import jakarta.inject.Singleton;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * Nombre fiscal de un NIT, consultado al certificador de la empresa.
+ *
+ * Nunca lanza por el resultado: un NIT inválido, uno que la SAT no tiene, una
+ * empresa sin certificador o Digifact caído vuelven como `estado`, para que
+ * la pantalla deje escribir el nombre a mano en vez de trabarse.
+ *
+ * Sin @Transactional a propósito: la llamada HTTP no debe retener una
+ * conexión de la base. Las credenciales se leen en FelSettingsService.
+ */
+@Singleton
+public class ConsultaReceptorService {
+
+    public static final String ENCONTRADO = "ENCONTRADO";
+    public static final String NO_ENCONTRADO = "NO_ENCONTRADO";
+    public static final String NIT_INVALIDO = "NIT_INVALIDO";
+    public static final String NO_CONFIGURADO = "NO_CONFIGURADO";
+    public static final String ERROR = "ERROR";
+
+    private static final Logger LOG = LoggerFactory.getLogger(ConsultaReceptorService.class);
+    /** Un nombre fiscal casi nunca cambia; una hora ahorra consultas al teclear y borrar. */
+    private static final Duration VIGENCIA_CACHE = Duration.ofHours(1);
+    private static final int MAXIMO_CACHE = 5_000;
+
+    private record EnCache(String nombre, Instant guardado) {}
+
+    private final FelSettingsService ajustes;
+    private final DigifactClient digifact;
+    private final TenantContext tenant;
+    private final Map<String, EnCache> cache = new ConcurrentHashMap<>();
+
+    public ConsultaReceptorService(FelSettingsService ajustes, DigifactClient digifact, TenantContext tenant) {
+        this.ajustes = ajustes;
+        this.digifact = digifact;
+        this.tenant = tenant;
+    }
+
+    public FelSettingsDtos.Receptor consultar(String nitCrudo) {
+        String nit = NitGuatemala.normalizar(nitCrudo);
+        if (nit.isEmpty()) {
+            return new FelSettingsDtos.Receptor(NIT_INVALIDO, nit, null, "Escribe un NIT.");
+        }
+        if (NitGuatemala.esConsumidorFinal(nit)) {
+            return new FelSettingsDtos.Receptor(ENCONTRADO, nit, "Consumidor final", null);
+        }
+        if (!NitGuatemala.esValido(nit)) {
+            return new FelSettingsDtos.Receptor(NIT_INVALIDO, nit, null,
+                    "El NIT " + nit + " no es válido: revisa el dígito verificador.");
+        }
+
+        Long companyId = tenant.getCompanyId();
+        String llave = companyId + "|" + nit;
+        EnCache guardado = cache.get(llave);
+        if (guardado != null && guardado.guardado().plus(VIGENCIA_CACHE).isAfter(Instant.now())) {
+            return new FelSettingsDtos.Receptor(ENCONTRADO, nit, guardado.nombre(), null);
+        }
+
+        Optional<FelSettingsService.Credenciales> cred;
+        try {
+            cred = ajustes.credenciales(companyId);
+        } catch (IllegalStateException e) {
+            // Contraseña ilegible o sin CREDENTIALS_KEY: hay que decirlo, no esconderlo.
+            return new FelSettingsDtos.Receptor(ERROR, nit, null, e.getMessage());
+        }
+        if (cred.isEmpty()) {
+            return new FelSettingsDtos.Receptor(NO_CONFIGURADO, nit, null,
+                    "La consulta de NIT necesita un certificador configurado en Configuración → FEL / SAT.");
+        }
+        FelSettingsService.Credenciales c = cred.get();
+        if (c.nitEmisor() == null || !NitGuatemala.esValido(c.nitEmisor())) {
+            return new FelSettingsDtos.Receptor(NO_CONFIGURADO, nit, null,
+                    "Falta un NIT válido de la empresa en Configuración → Empresa.");
+        }
+
+        try {
+            Optional<DigifactClient.Contribuyente> r = digifact.consultarNit(
+                    new DigifactClient.Credenciales(c.ambiente(), c.nitEmisor(), c.usuario(), c.clave()), nit);
+            if (r.isEmpty()) {
+                return new FelSettingsDtos.Receptor(NO_ENCONTRADO, nit, null,
+                        "La SAT no tiene registrado el NIT " + nit + ".");
+            }
+            guardar(llave, r.get().nombre());
+            return new FelSettingsDtos.Receptor(ENCONTRADO, nit, r.get().nombre(), null);
+        } catch (DigifactClient.DigifactException e) {
+            LOG.warn("Consulta de NIT {} para la empresa {} falló: {}", nit, companyId, e.getMessage());
+            return new FelSettingsDtos.Receptor(ERROR, nit, null, e.getMessage());
+        }
+    }
+
+    /** Prueba las credenciales guardadas sin consultar nada. */
+    public FelSettingsDtos.TestResult probar() {
+        Long companyId = tenant.getCompanyId();
+        try {
+            Optional<FelSettingsService.Credenciales> cred = ajustes.credenciales(companyId);
+            if (cred.isEmpty()) {
+                return new FelSettingsDtos.TestResult(false,
+                        "Elige Digifact y guarda el usuario y la contraseña antes de probar.");
+            }
+            FelSettingsService.Credenciales c = cred.get();
+            if (c.nitEmisor() == null || !NitGuatemala.esValido(c.nitEmisor())) {
+                return new FelSettingsDtos.TestResult(false,
+                        "Falta un NIT válido de la empresa en Configuración → Empresa.");
+            }
+            digifact.probar(new DigifactClient.Credenciales(c.ambiente(), c.nitEmisor(), c.usuario(), c.clave()));
+            return new FelSettingsDtos.TestResult(true, "Conexión correcta con Digifact ("
+                    + (FelSettingsService.PRODUCCION.equals(c.ambiente()) ? "producción" : "pruebas") + ").");
+        } catch (IllegalStateException | DigifactClient.DigifactException e) {
+            return new FelSettingsDtos.TestResult(false, e.getMessage());
+        }
+    }
+
+    private void guardar(String llave, String nombre) {
+        // Tope simple: si se llena, se vacía. No vale la pena un LRU para esto.
+        if (cache.size() >= MAXIMO_CACHE) cache.clear();
+        cache.put(llave, new EnCache(nombre, Instant.now()));
+    }
+}

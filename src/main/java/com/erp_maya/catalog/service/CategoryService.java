@@ -10,10 +10,14 @@ import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.regex.Pattern;
 
 /** Lógica de negocio de categorías. Todo queda acotado al inquilino actual. */
 @Singleton
 public class CategoryService {
+
+    private static final Pattern COLOR = Pattern.compile("#[0-9A-F]{6}");
 
     private final CategoryRepository repository;
     private final TenantContext tenant;
@@ -40,6 +44,7 @@ public class CategoryService {
         c.setCompanyId(tenant.getCompanyId());
         c.setName(req.name());
         c.setIcon(req.icon());
+        c.setColor(color(req.color()));
         c.setParentId(resolveParentId(req.parentId(), null));
         return toResponse(repository.save(c));
     }
@@ -49,6 +54,7 @@ public class CategoryService {
         Category c = find(id);
         c.setName(req.name());
         c.setIcon(req.icon());
+        c.setColor(color(req.color()));
         c.setParentId(resolveParentId(req.parentId(), id));
         return toResponse(repository.update(c));
     }
@@ -65,6 +71,7 @@ public class CategoryService {
         copy.setCompanyId(tenant.getCompanyId());
         copy.setName(name);
         copy.setIcon(source.getIcon());
+        copy.setColor(source.getColor());
         copy.setParentId(parentId);
         Category saved = repository.save(copy);
         List<Category> children = repository.findByCompanyIdAndParentId(tenant.getCompanyId(), source.getId());
@@ -95,12 +102,25 @@ public class CategoryService {
         return parent.getId();
     }
 
+    /**
+     * El color llega del selector como #RRGGBB. Vacío = sin color; cualquier
+     * otra cosa se rechaza (409) para no guardar algo que el front no sabe pintar.
+     */
+    static String color(String valor) {
+        if (valor == null || valor.isBlank()) return null;
+        String hex = valor.trim().toUpperCase(Locale.ROOT);
+        if (!COLOR.matcher(hex).matches()) {
+            throw new IllegalStateException("El color de la categoría debe ser un hexadecimal como #1E88E5");
+        }
+        return hex;
+    }
+
     private Category find(Long id) {
         return repository.findByIdAndCompanyId(id, tenant.getCompanyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Categoría " + id + " no encontrada"));
     }
 
     private static CategoryResponse toResponse(Category c) {
-        return new CategoryResponse(c.getId(), c.getName(), c.getIcon(), c.getParentId());
+        return new CategoryResponse(c.getId(), c.getName(), c.getIcon(), c.getParentId(), c.getColor());
     }
 }

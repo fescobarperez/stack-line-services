@@ -33,11 +33,35 @@ public class ClientService {
     @Transactional
     public Page<ClientDtos.Response> list(String search, Pageable pageable) {
         Long companyId = tenant.getCompanyId();
-        Page<Client> page = (search == null || search.isBlank())
-                ? repository.findByCompanyId(companyId, pageable)
-                : repository.findByCompanyIdAndNameContainsIgnoreCase(companyId, search.trim(), pageable);
+        Page<Client> page;
+        if (search == null || search.isBlank()) {
+            page = repository.findByCompanyId(companyId, pageable);
+        } else {
+            Patrones p = patronesBusqueda(search);
+            // Antes buscaba solo por nombre: teclear el NIT en el POS nunca
+            // encontraba al cliente aunque estuviera registrado.
+            page = p.nit() == null
+                    ? repository.findByCompanyIdAndNameContainsIgnoreCase(companyId, search.trim(), pageable)
+                    : repository.buscarPorNombreONit(companyId, p.nombre(), p.nit(), pageable);
+        }
         Map<Long, BigDecimal> saldos = balanceMap(companyId);
         return page.map(c -> toResponse(c, saldos.get(c.getId())));
+    }
+
+    /** Patrones LIKE de la búsqueda. {@code nit} es null si lo escrito no puede ser un NIT. */
+    record Patrones(String nombre, String nit) {}
+
+    /**
+     * El nombre se busca en minúsculas. El NIT, sin guiones, espacios, puntos
+     * ni diagonales y en mayúsculas (por la K), y solo si lo escrito tiene
+     * algún dígito: buscar «Juan» no tiene por qué mirar los NIT.
+     */
+    static Patrones patronesBusqueda(String search) {
+        String texto = search.trim();
+        String nombre = "%" + texto.toLowerCase(java.util.Locale.ROOT) + "%";
+        String nit = texto.toUpperCase(java.util.Locale.ROOT).replaceAll("[\\s\\-./]", "");
+        boolean puedeSerNit = !nit.isEmpty() && nit.chars().anyMatch(Character::isDigit);
+        return new Patrones(nombre, puedeSerNit ? "%" + nit + "%" : null);
     }
 
     /** Busca por NIT. Devuelve vacío si no hay: el llamador decide si lo crea. */

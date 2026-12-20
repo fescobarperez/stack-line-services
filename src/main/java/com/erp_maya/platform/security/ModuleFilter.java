@@ -33,7 +33,8 @@ public class ModuleFilter {
     }
 
     @RequestFilter
-    @Order(Ordered.LOWEST_PRECEDENCE - 3)
+    // Antes que PermissionFilter (-3): «tu plan no incluye esto» dice más que «no tienes permiso».
+    @Order(Ordered.LOWEST_PRECEDENCE - 4)
     @ExecuteOn(TaskExecutors.BLOCKING)
     @Nullable
     public HttpResponse<ModuleError> filterRequest(HttpRequest<?> request) {

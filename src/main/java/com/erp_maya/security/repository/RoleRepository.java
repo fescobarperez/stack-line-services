@@ -13,4 +13,7 @@ public interface RoleRepository extends JpaRepository<Role, Long> {
     List<Role> findByCompanyId(Long companyId);
 
     Optional<Role> findByIdAndCompanyId(Long id, Long companyId);
+
+    /** Por nombre dentro de la empresa (el nombre es único por empresa). */
+    Optional<Role> findByCompanyIdAndName(Long companyId, String name);
 }

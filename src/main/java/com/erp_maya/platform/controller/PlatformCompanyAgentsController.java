@@ -110,6 +110,17 @@ public class PlatformCompanyAgentsController {
         return proxy.forward(HttpMethod.PUT, base(companyId) + "/whatsapp-channels/" + channelId + "/staff-agent", body, auth);
     }
 
+    /**
+     * Lo que un canal no ofrece a la empresa: {@code { audience: cliente|personal, tools: [...] }}.
+     * Reemplaza la lista; vacía = el canal ofrece todo lo que tenga su agente.
+     */
+    @Put(value = "/channels/{channelId}/excluded-tools", consumes = MediaType.APPLICATION_JSON)
+    public MutableHttpResponse<?> excludedTools(@PathVariable Long companyId, @PathVariable Long channelId, @Body String body,
+                                                Authentication auth) {
+        PlatformAccess.require(auth, PlatformOperator.OWNER);
+        return proxy.forward(HttpMethod.PUT, base(companyId) + "/channels/" + channelId + "/excluded-tools", body, auth);
+    }
+
     // ── Canal web (widgets de chat en la página de la empresa) ──────────
 
     @Post(value = "/web-channels", consumes = MediaType.APPLICATION_JSON)

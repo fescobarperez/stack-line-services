@@ -29,6 +29,17 @@ public interface UserRepository extends JpaRepository<User, Long> {
            nativeQuery = true)
     List<User> findByCompanyIdAndPhoneDigits(Long companyId, String ultimos, int largo);
 
+    /** Cuántos usuarios tienen ese rol: de sistema (el asistente) o personas. */
+    @Query("SELECT COUNT(u) FROM User u WHERE u.role.id = :roleId AND u.status = 'system'")
+    long countSystemByRole(Long roleId);
+
+    @Query("SELECT COUNT(u) FROM User u WHERE u.role.id = :roleId AND u.status <> 'system'")
+    long countPeopleByRole(Long roleId);
+
+    /** Los roles de los usuarios de sistema de la empresa (el del asistente). */
+    @Query("SELECT DISTINCT u.role.id FROM User u WHERE u.companyId = :companyId AND u.status = 'system' AND u.role IS NOT NULL")
+    List<Long> systemRoleIds(Long companyId);
+
     /** Usuarios activos que quieren los avisos por WhatsApp y tienen teléfono, con su rol. */
     @Query("SELECT u FROM User u LEFT JOIN FETCH u.role WHERE u.companyId = :companyId AND u.status = 'active' "
             + "AND u.whatsappAlerts = true AND u.phone IS NOT NULL ORDER BY u.id")

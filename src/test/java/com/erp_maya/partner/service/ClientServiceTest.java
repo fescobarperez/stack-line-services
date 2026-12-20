@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import java.math.BigDecimal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /** Editar un cliente no debe borrar su saldo inicial. */
 class ClientServiceTest {
@@ -37,5 +38,27 @@ class ClientServiceTest {
         Client c = new Client();
         ClientService.apply(c, request(null));
         assertEquals(BigDecimal.ZERO, c.getOpeningBalance());
+    }
+
+    // La búsqueda del POS dice «nombre o NIT»: el NIT se teclea sin guion y
+    // en la ficha puede estar con guion o espacios.
+    @Test
+    void buscarUnNitLoNormaliza() {
+        var p = ClientService.patronesBusqueda(" 9116931-3 ");
+        assertEquals("%91169313%", p.nit());
+        assertEquals("%9116931-3%", p.nombre());
+    }
+
+    @Test
+    void laKDelNitSeBuscaEnMayuscula() {
+        assertEquals("%576937K%", ClientService.patronesBusqueda("576937-k").nit());
+    }
+
+    @Test
+    void unNombreNoBuscaEnLosNit() {
+        var p = ClientService.patronesBusqueda("Juan Pérez");
+        assertNull(p.nit());
+        assertEquals("%juan pérez%", p.nombre());
+        assertNull(ClientService.patronesBusqueda("C/F").nit());
     }
 }
