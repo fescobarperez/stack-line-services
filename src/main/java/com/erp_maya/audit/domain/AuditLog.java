@@ -53,6 +53,18 @@ public class AuditLog {
     @Column(name = "ip_address")
     private String ipAddress;
 
+    /** Lo hizo TINO (con el token de la persona o el del asistente), no la persona en pantalla. */
+    @Column(name = "via_agent", nullable = false)
+    private boolean viaAgent;
+
+    /** Conversación de TINO en la que se pidió (X-Conversation-Id). */
+    @Column(name = "agent_conversation")
+    private String agentConversation;
+
+    /** Herramienta de TINO que la ejecutó (X-Agent-Tool), si la dijo. */
+    @Column(name = "agent_tool")
+    private String agentTool;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -84,4 +96,13 @@ public class AuditLog {
 
     public String getIpAddress() { return ipAddress; }
     public void setIpAddress(String ipAddress) { this.ipAddress = ipAddress; }
+
+    public boolean isViaAgent() { return viaAgent; }
+    public void setViaAgent(boolean viaAgent) { this.viaAgent = viaAgent; }
+
+    public String getAgentConversation() { return agentConversation; }
+    public void setAgentConversation(String agentConversation) { this.agentConversation = agentConversation; }
+
+    public String getAgentTool() { return agentTool; }
+    public void setAgentTool(String agentTool) { this.agentTool = agentTool; }
 }

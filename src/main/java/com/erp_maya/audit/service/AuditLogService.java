@@ -60,6 +60,7 @@ public class AuditLogService {
                 l.getUser() != null ? l.getUser().getId() : null,
                 l.getUser() != null ? l.getUser().getName() : null,
                 l.getOccurredAt(), l.getModule(), l.getAction(), l.getSeverity(), l.getDescription(),
-                l.getEntityRef(), l.getBranch() != null ? l.getBranch().getId() : null, l.getIpAddress());
+                l.getEntityRef(), l.getBranch() != null ? l.getBranch().getId() : null, l.getIpAddress(),
+                l.isViaAgent(), l.getAgentConversation(), l.getAgentTool());
     }
 }

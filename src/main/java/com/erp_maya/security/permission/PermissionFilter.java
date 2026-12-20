@@ -41,9 +41,9 @@ public class PermissionFilter {
     private static final Logger log = LoggerFactory.getLogger(PermissionFilter.class);
 
     /** La pone agents-services en cada llamada que hace TINO. */
-    static final String CABECERA_AGENTE = "X-Agent-Service";
-    static final String KIND_SERVICIO = "service";
-    static final String KIND_PERSONAL_WHATSAPP = "whatsapp_staff";
+    public static final String CABECERA_AGENTE = "X-Agent-Service";
+    public static final String KIND_SERVICIO = "service";
+    public static final String KIND_PERSONAL_WHATSAPP = "whatsapp_staff";
 
     @Serdeable
     public record PermissionError(int status, String error, String message, String code,

@@ -12,8 +12,10 @@ public final class AuditLogDtos {
     public record Request(Long userId, String module, String action, String severity,
                           String description, String entityRef, Long branchId, String ipAddress) {}
 
+    /** {@code viaAgent}: lo hizo TINO; {@code agentConversation} y {@code agentTool} dicen dónde y con qué. */
     @Serdeable
     public record Response(Long id, Long userId, String userName, Instant occurredAt, String module,
                            String action, String severity, String description, String entityRef,
-                           Long branchId, String ipAddress) {}
+                           Long branchId, String ipAddress, boolean viaAgent,
+                           String agentConversation, String agentTool) {}
 }

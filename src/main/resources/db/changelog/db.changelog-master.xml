@@ -141,6 +141,7 @@
     <include file="changes/109_category_color.sql" relativeToChangelogFile="true"/>
     <include file="changes/110_company_fel_settings.sql" relativeToChangelogFile="true"/>
     <include file="changes/111_permission_enforcement.sql" relativeToChangelogFile="true"/>
+    <include file="changes/112_audit_via_agent.sql" relativeToChangelogFile="true"/>
 
     <!-- Catalog ingestion migrations keep their original paths because they
          may already be registered in the shared development database. -->
