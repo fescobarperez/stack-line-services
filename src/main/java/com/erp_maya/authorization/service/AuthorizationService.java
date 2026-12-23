@@ -152,6 +152,28 @@ public class AuthorizationService {
     }
 
     /**
+     * Retira una solicitud pendiente. Solo quien la pidió: el aprobador
+     * rechaza, no cancela. Así la bandeja no se queda con lo que ya nadie va a
+     * registrar (por ejemplo, la operación que el usuario descartó en TINO).
+     */
+    @Transactional
+    public AuthorizationDtos.Response cancel(Long id, Long actingUserId) {
+        Long companyId = tenant.getCompanyId();
+        AuthorizationRequest r = requests.findByIdAndCompanyId(id, companyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Solicitud " + id + " no encontrada"));
+        if (!r.getRequestedBy().equals(actingUserId)) {
+            throw new IllegalStateException("Solo quien pidió la autorización puede cancelarla");
+        }
+        if (!PENDING.equals(r.getStatus())) {
+            throw new IllegalStateException("La solicitud ya está " + r.getStatus());
+        }
+        r.setStatus("cancelled");
+        r.setResolvedAt(Instant.now());
+        requests.update(r);
+        return toResponse(r);
+    }
+
+    /**
      * Valida al aprobador y sella la decisión. Con credencial (PIN) valida
      * contraseña; sin ella, el aprobador es el usuario autenticado (bandeja).
      */

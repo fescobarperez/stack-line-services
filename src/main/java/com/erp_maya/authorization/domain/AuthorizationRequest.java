@@ -1,8 +1,8 @@
 package com.erp_maya.authorization.domain;
 
-import io.micronaut.data.annotation.TypeDef;
-import io.micronaut.data.model.DataType;
 import jakarta.persistence.*;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -42,7 +42,9 @@ public class AuthorizationRequest {
 
     private BigDecimal percent;
 
-    @TypeDef(type = DataType.JSON)
+    // La de Hibernate, no @TypeDef de Micronaut Data: Hibernate ignora aquella y
+    // manda el texto como varchar, que Postgres rechaza en una columna jsonb.
+    @JdbcTypeCode(SqlTypes.JSON)
     @Column(columnDefinition = "jsonb")
     private String payload = "{}";
 

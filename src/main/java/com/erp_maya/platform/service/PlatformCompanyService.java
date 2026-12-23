@@ -1,6 +1,7 @@
 package com.erp_maya.platform.service;
 
 import com.erp_maya.accounting.service.PostingDefaultsService;
+import com.erp_maya.authorization.service.AuthorizationDefaults;
 import com.erp_maya.company.domain.Branch;
 import com.erp_maya.company.domain.Company;
 import com.erp_maya.company.domain.Establishment;
@@ -54,14 +55,17 @@ public class PlatformCompanyService {
     private final SubscriptionService subscriptions;
     private final PlatformPlanService planService;
     private final PostingDefaultsService postingDefaults;
+    private final AuthorizationDefaults authorizationDefaults;
 
     public PlatformCompanyService(CompanyRepository companies, EstablishmentRepository establishments,
                                   BranchRepository branches, RoleRepository roles, UserRepository users,
                                   CompanyStatusChangeRepository history, InvitationService invitations,
                                   CompanyStatusCache statusCache, PlanRepository plans,
                                   SubscriptionService subscriptions, PlatformPlanService planService,
-                                  PostingDefaultsService postingDefaults) {
+                                  PostingDefaultsService postingDefaults,
+                                  AuthorizationDefaults authorizationDefaults) {
         this.postingDefaults = postingDefaults;
+        this.authorizationDefaults = authorizationDefaults;
         this.plans = plans;
         this.subscriptions = subscriptions;
         this.planService = planService;
@@ -159,6 +163,8 @@ public class PlatformCompanyService {
         // Nace con catálogo mínimo y plantillas de partidas: sin ellas no puede
         // registrar ni una venta (era el caso de las empresas creadas aquí).
         postingDefaults.seed(company.getId());
+        // Y con el motor de autorizaciones listo: niveles, descuentos del POS y TINO.
+        authorizationDefaults.seed(company.getId());
 
         Establishment est = new Establishment();
         est.setCompanyId(company.getId());

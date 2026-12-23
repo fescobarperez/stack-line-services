@@ -1,5 +1,8 @@
 package com.erp_maya.authorization.dto;
 
+import com.erp_maya.authorization.domain.AuthorizationLevel;
+import com.erp_maya.authorization.domain.AuthorizationRule;
+import com.erp_maya.authorization.domain.AuthorizationType;
 import io.micronaut.serde.annotation.Serdeable;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -46,4 +49,32 @@ public class AuthorizationDtos {
                            String reference, Long levelId, String levelName,
                            Instant createdAt, Instant resolvedAt,
                            List<StepResponse> steps) {}
+
+    // ── Catálogo (/api/authorization-config) ─────────────────────────────
+
+    /** `rank` ordena: mayor = más autoridad. */
+    @Serdeable
+    public record LevelResponse(Long id, String code, String name, Short rank) {
+        public static LevelResponse of(AuthorizationLevel l) {
+            return new LevelResponse(l.getId(), l.getCode(), l.getName(), l.getRank());
+        }
+    }
+
+    @Serdeable
+    public record TypeResponse(Long id, String code, String name, String description,
+                               String resolutionMode, Boolean active) {
+        public static TypeResponse of(AuthorizationType t) {
+            return new TypeResponse(t.getId(), t.getCode(), t.getName(), t.getDescription(),
+                    t.getResolutionMode(), t.getActive());
+        }
+    }
+
+    @Serdeable
+    public record RuleResponse(Long id, Long typeId, String unit, BigDecimal minValue, BigDecimal maxValue,
+                               String currency, Long levelId, Boolean active) {
+        public static RuleResponse of(AuthorizationRule r) {
+            return new RuleResponse(r.getId(), r.getTypeId(), r.getUnit(), r.getMinValue(), r.getMaxValue(),
+                    r.getCurrency(), r.getLevelId(), r.getActive());
+        }
+    }
 }

@@ -41,6 +41,12 @@ public class AuthorizationController {
         return service.resolve(id, request, userId(authentication));
     }
 
+    /** Quien la pidió la retira mientras siga pendiente. */
+    @Post("/{id}/cancel")
+    public AuthorizationDtos.Response cancel(Long id, Authentication authentication) {
+        return service.cancel(id, userId(authentication));
+    }
+
     @Get("/pending")
     public List<AuthorizationDtos.Response> pending() {
         return service.pending();

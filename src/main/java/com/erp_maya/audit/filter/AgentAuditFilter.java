@@ -45,6 +45,8 @@ public class AgentAuditFilter {
     static final String CABECERA_CONVERSACION = "X-Conversation-Id";
     /** La pone TINO en las escrituras que hace con una herramienta declarada. */
     static final String CABECERA_HERRAMIENTA = "X-Agent-Tool";
+    /** La pone TINO cuando registra algo que un superior autorizó (motor de autorizaciones). */
+    static final String CABECERA_AUTORIZACION = "X-Agent-Authorization";
 
     private static final Set<String> ESCRITURAS = Set.of("POST", "PUT", "PATCH", "DELETE");
     private static final Set<String> CONSULTAS = Set.of("preview", "calculate", "evaluate");
@@ -52,6 +54,8 @@ public class AgentAuditFilter {
     private static final List<String> FUERA = List.of(
             "/api/auth", "/api/internal", "/api/platform", "/api/agent", "/api/audit-log",
             "/api/notifications", "/api/nav", "/api/search");
+    /** El motor de autorizaciones (/api/authorizations). */
+    private static final String AUTORIZACIONES = "authorizations";
     /** Lo que identifica al documento en la respuesta, en orden de preferencia. */
     private static final List<String> REFERENCIAS = List.of("docNumber", "receiptNumber", "number", "code");
 
@@ -72,6 +76,7 @@ public class AgentAuditFilter {
                 request.getHeaders().contains(PermissionFilter.CABECERA_AGENTE),
                 request.getHeaders().get(CABECERA_CONVERSACION),
                 request.getHeaders().get(CABECERA_HERRAMIENTA),
+                request.getHeaders().get(CABECERA_AUTORIZACION),
                 response.getBody().orElse(null),
                 ip(request));
         if (e == null) return;
@@ -82,10 +87,18 @@ public class AgentAuditFilter {
         }
     }
 
+    static @Nullable AgentAuditStore.Entry entrada(String metodo, String path, int status, Map<String, Object> attrs,
+                                                   @Nullable String kind, boolean cabeceraAgente,
+                                                   @Nullable String conversacion, @Nullable String herramienta,
+                                                   @Nullable Object cuerpo, @Nullable String ip) {
+        return entrada(metodo, path, status, attrs, kind, cabeceraAgente, conversacion, herramienta, null, cuerpo, ip);
+    }
+
     /** Lo que se anota de esta respuesta, o null si no es una escritura de TINO. */
     static @Nullable AgentAuditStore.Entry entrada(String metodo, String path, int status, Map<String, Object> attrs,
                                                    @Nullable String kind, boolean cabeceraAgente,
                                                    @Nullable String conversacion, @Nullable String herramienta,
+                                                   @Nullable String autorizacion,
                                                    @Nullable Object cuerpo, @Nullable String ip) {
         String m = metodo == null ? "" : metodo.toUpperCase();
         if (!ESCRITURAS.contains(m) || status < 200 || status >= 300) return null;
@@ -112,8 +125,18 @@ public class AgentAuditFilter {
         }
         if (accion.equals("ver")) return null;
 
-        String pantalla = PermissionCatalog.KEYS.getOrDefault(modulo, modulo);
-        String descripcion = verbo(accion) + " en " + pantalla + " vía TINO (" + m + " " + recortar(ruta, 200) + ")";
+        String hecho;
+        if (modulo.equals(AUTORIZACIONES)) {
+            // No es una pantalla con permisos: TINO solo pide o retira la solicitud.
+            boolean retira = segs[segs.length - 1].equals("cancel");
+            accion = retira ? "retirar" : "solicitar";
+            hecho = retira ? "Retiró una solicitud de autorización" : "Pidió una autorización";
+        } else {
+            hecho = verbo(accion) + " en " + PermissionCatalog.KEYS.getOrDefault(modulo, modulo);
+        }
+        String descripcion = hecho + " vía TINO (" + m + " " + recortar(ruta, 200) + ")";
+        Long solicitud = largo(autorizacion == null ? null : autorizacion.trim());
+        if (solicitud != null) descripcion += " · autorizada en la solicitud #" + solicitud;
         String conv = conversacion == null || conversacion.isBlank() || conversacion.equals("0") ? null : conversacion.trim();
         return new AgentAuditStore.Entry(companyId, largo(attrs.get("userId")), modulo, accion,
                 m.equals("DELETE") ? "warning" : "info", descripcion, referencia(cuerpo), ip, conv,

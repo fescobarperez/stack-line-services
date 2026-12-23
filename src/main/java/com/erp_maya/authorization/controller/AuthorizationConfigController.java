@@ -1,8 +1,6 @@
 package com.erp_maya.authorization.controller;
 
-import com.erp_maya.authorization.domain.AuthorizationLevel;
-import com.erp_maya.authorization.domain.AuthorizationRule;
-import com.erp_maya.authorization.domain.AuthorizationType;
+import com.erp_maya.authorization.dto.AuthorizationDtos;
 import com.erp_maya.authorization.repository.AuthorizationRepositories.*;
 import com.erp_maya.common.TenantContext;
 import io.micronaut.http.annotation.Controller;
@@ -24,20 +22,23 @@ public class AuthorizationConfigController {
     }
 
     @Get("/levels")
-    public List<AuthorizationLevel> levels() {
-        return levels.findByCompanyIdOrderByRankAsc(tenant.getCompanyId());
+    public List<AuthorizationDtos.LevelResponse> levels() {
+        return levels.findByCompanyIdOrderByRankAsc(tenant.getCompanyId()).stream()
+                .map(AuthorizationDtos.LevelResponse::of).toList();
     }
 
     @Get("/types")
-    public List<AuthorizationType> types() {
-        return types.findByCompanyIdOrderByNameAsc(tenant.getCompanyId());
+    public List<AuthorizationDtos.TypeResponse> types() {
+        return types.findByCompanyIdOrderByNameAsc(tenant.getCompanyId()).stream()
+                .map(AuthorizationDtos.TypeResponse::of).toList();
     }
 
     @Get("/rules")
-    public List<AuthorizationRule> rules() {
+    public List<AuthorizationDtos.RuleResponse> rules() {
         Long companyId = tenant.getCompanyId();
         return types.findByCompanyIdOrderByNameAsc(companyId).stream()
                 .flatMap(t -> rules.findByCompanyIdAndTypeIdAndActiveTrue(companyId, t.getId()).stream())
+                .map(AuthorizationDtos.RuleResponse::of)
                 .toList();
     }
 }

@@ -114,6 +114,31 @@ class AgentAuditFilterTest {
     }
 
     @Test
+    void loQueUnSuperiorAutorizoLlevaLaSolicitud() {
+        AgentAuditStore.Entry e = AgentAuditFilter.entrada("POST", "/api/payments", 201, usuario(), null, true,
+                "42", "cxc.registrar_cobro", " 17 ", null, "10.0.0.5");
+        assertTrue(e.description().endsWith("· autorizada en la solicitud #17"), e.description());
+        AgentAuditStore.Entry basura = AgentAuditFilter.entrada("POST", "/api/payments", 201, usuario(), null, true,
+                "42", "cxc.registrar_cobro", "abc", null, "10.0.0.5");
+        assertTrue(!basura.description().contains("solicitud"), "una cabecera que no es número no se anota");
+    }
+
+    @Test
+    void pedirYRetirarUnaAutorizacionSeDistinguen() {
+        AgentAuditStore.Entry pedir = entrada("POST", "/api/authorizations", 201, null, true, Map.of("id", 3));
+        assertEquals("authorizations", pedir.module());
+        assertEquals("solicitar", pedir.action());
+        assertEquals("Pidió una autorización vía TINO (POST /api/authorizations)", pedir.description());
+        assertEquals("#3", pedir.entityRef());
+
+        AgentAuditStore.Entry retirar = entrada("POST", "/api/authorizations/3/cancel", 200, null, true, Map.of("id", 3));
+        assertEquals("retirar", retirar.action());
+        assertTrue(retirar.description().startsWith("Retiró una solicitud de autorización vía TINO"), retirar.description());
+
+        assertNull(entrada("POST", "/api/authorizations/evaluate", 200, null, true, null));
+    }
+
+    @Test
     void sinConversacionNoInventaUna() {
         AgentAuditStore.Entry e = AgentAuditFilter.entrada("POST", "/api/clients", 201, usuario(), "service", false,
                 "0", " ", null, null);
