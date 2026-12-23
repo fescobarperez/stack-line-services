@@ -5,6 +5,7 @@ import io.micronaut.data.annotation.Query;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -14,6 +15,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     List<User> findByCompanyId(Long companyId);
 
     Optional<User> findByIdAndCompanyId(Long id, Long companyId);
+
+    List<User> findByCompanyIdAndIdIn(Long companyId, Collection<Long> ids);
 
     Optional<User> findByCompanyIdAndEmail(Long companyId, String email);
 

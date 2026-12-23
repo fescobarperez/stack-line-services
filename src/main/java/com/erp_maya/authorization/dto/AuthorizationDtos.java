@@ -26,12 +26,16 @@ public class AuthorizationDtos {
                                    Long levelId, String levelName, Short levelRank,
                                    String resolutionMode, String reason) {}
 
-    /** Alta de solicitud. `approverEmail`/`approverPassword` solo en modo PIN. */
+    /**
+     * Alta de solicitud. `approverEmail`/`approverPassword` solo en modo PIN;
+     * `approverComment` es el motivo que deja ahí quien autoriza (opcional).
+     */
     @Serdeable
     public record CreateRequest(@NotBlank String type, Long branchId,
                                 BigDecimal amount, String currency, BigDecimal percent,
                                 String payload, String reference,
-                                String approverEmail, String approverPassword) {}
+                                String approverEmail, String approverPassword,
+                                String approverComment) {}
 
     @Serdeable
     public record ResolveRequest(@NotNull String decision, String comment,
@@ -43,7 +47,7 @@ public class AuthorizationDtos {
 
     @Serdeable
     public record Response(Long id, String type, String typeName, Long ruleId,
-                           Long requestedBy, String requestedByName, Long branchId,
+                           Long requestedBy, String requestedByName, Long branchId, String branchName,
                            BigDecimal amount, String currency, BigDecimal percent,
                            String payload, String status, String resolutionMode,
                            String reference, Long levelId, String levelName,

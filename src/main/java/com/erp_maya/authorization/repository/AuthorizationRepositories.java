@@ -4,7 +4,10 @@ import com.erp_maya.authorization.domain.*;
 import io.micronaut.data.annotation.Query;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.jpa.repository.JpaRepository;
+import io.micronaut.data.model.Page;
+import io.micronaut.data.model.Pageable;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,6 +32,7 @@ public class AuthorizationRepositories {
     public interface Rules extends JpaRepository<AuthorizationRule, Long> {
         List<AuthorizationRule> findByCompanyIdAndTypeIdAndActiveTrue(Long companyId, Long typeId);
         Optional<AuthorizationRule> findByIdAndCompanyId(Long id, Long companyId);
+        List<AuthorizationRule> findByCompanyId(Long companyId);
     }
 
     @Repository
@@ -36,11 +40,18 @@ public class AuthorizationRepositories {
         Optional<AuthorizationRequest> findByIdAndCompanyId(Long id, Long companyId);
         List<AuthorizationRequest> findByCompanyIdAndStatusOrderByIdDesc(Long companyId, String status);
         List<AuthorizationRequest> findByCompanyIdAndRequestedByOrderByIdDesc(Long companyId, Long requestedBy);
+
+        /** Historial: lo último que se resolvió, primero. */
+        Page<AuthorizationRequest> findByCompanyIdAndStatusOrderByResolvedAtDescAndIdDesc(
+                Long companyId, String status, Pageable pageable);
+
+        Page<AuthorizationRequest> findByCompanyIdAndStatusAndRequestedByOrderByResolvedAtDescAndIdDesc(
+                Long companyId, String status, Long requestedBy, Pageable pageable);
     }
 
     @Repository
     public interface Steps extends JpaRepository<AuthorizationStep, Long> {
-        List<AuthorizationStep> findByRequestIdOrderByIdAsc(Long requestId);
+        List<AuthorizationStep> findByRequestIdInOrderByIdAsc(Collection<Long> requestIds);
     }
 
     @Repository

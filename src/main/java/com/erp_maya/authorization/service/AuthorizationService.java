@@ -5,16 +5,24 @@ import com.erp_maya.authorization.dto.AuthorizationDtos;
 import com.erp_maya.authorization.repository.AuthorizationRepositories.*;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
+import com.erp_maya.company.domain.Branch;
+import com.erp_maya.company.repository.BranchRepository;
 import com.erp_maya.security.domain.User;
 import com.erp_maya.security.repository.UserRepository;
 import com.erp_maya.security.service.PasswordEncoder;
+import io.micronaut.data.model.Page;
+import io.micronaut.data.model.Pageable;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Motor de autorizaciones. Genérico: no sabe qué es un descuento.
@@ -32,6 +40,8 @@ import java.util.Optional;
 public class AuthorizationService {
 
     private static final String PENDING = "pending";
+    private static final Set<String> RESUELTAS = Set.of("approved", "rejected", "cancelled");
+    private static final int MAXIMO_POR_PAGINA = 100;
 
     private final Types types;
     private final Rules rules;
@@ -40,15 +50,16 @@ public class AuthorizationService {
     private final Steps steps;
     private final UserBranches userBranches;
     private final UserRepository users;
+    private final BranchRepository branches;
     private final PasswordEncoder passwords;
     private final TenantContext tenant;
 
     public AuthorizationService(Types types, Rules rules, Levels levels, Requests requests,
                                 Steps steps, UserBranches userBranches, UserRepository users,
-                                PasswordEncoder passwords, TenantContext tenant) {
+                                BranchRepository branches, PasswordEncoder passwords, TenantContext tenant) {
         this.types = types; this.rules = rules; this.levels = levels;
         this.requests = requests; this.steps = steps; this.userBranches = userBranches;
-        this.users = users; this.passwords = passwords; this.tenant = tenant;
+        this.users = users; this.branches = branches; this.passwords = passwords; this.tenant = tenant;
     }
 
     // ── 1. Evaluación ────────────────────────────────────────────────────
@@ -131,7 +142,7 @@ public class AuthorizationService {
 
         if (inPlace) {
             // Resolución en el mismo acto: el aprobador teclea su credencial.
-            decide(saved, rule, req.approverEmail(), req.approverPassword(), "approved", null, requesterId);
+            decide(saved, rule, req.approverEmail(), req.approverPassword(), "approved", req.approverComment(), requesterId);
         }
         return toResponse(saved);
     }
@@ -206,7 +217,7 @@ public class AuthorizationService {
         step.setRequestId(r.getId());
         step.setApproverId(approver.getId());
         step.setDecision("rejected".equals(decision) ? "rejected" : "approved");
-        step.setComment(comment);
+        step.setComment(comment == null || comment.isBlank() ? null : comment.trim());
         steps.save(step);
 
         r.setStatus(step.getDecision());
@@ -234,8 +245,28 @@ public class AuthorizationService {
     // ── Consultas ────────────────────────────────────────────────────────
     @Transactional
     public List<AuthorizationDtos.Response> pending() {
-        return requests.findByCompanyIdAndStatusOrderByIdDesc(tenant.getCompanyId(), PENDING)
-                .stream().map(this::toResponse).toList();
+        Long companyId = tenant.getCompanyId();
+        return toResponses(companyId, requests.findByCompanyIdAndStatusOrderByIdDesc(companyId, PENDING));
+    }
+
+    /**
+     * Las ya resueltas. Quien tiene nivel de autoridad ve las de toda la
+     * empresa; los demás, solo las que pidieron ellos.
+     */
+    @Transactional
+    public Page<AuthorizationDtos.Response> history(String status, int page, int size, Long actingUserId) {
+        if (!RESUELTAS.contains(status)) {
+            throw new IllegalStateException("El historial se consulta por 'approved', 'rejected' o 'cancelled'");
+        }
+        Long companyId = tenant.getCompanyId();
+        Pageable pagina = Pageable.from(Math.max(0, page), Math.max(1, Math.min(size, MAXIMO_POR_PAGINA)));
+        boolean autoriza = users.findByIdAndCompanyId(actingUserId, companyId)
+                .map(User::getAuthLevelId).isPresent();
+        Page<AuthorizationRequest> filas = autoriza
+                ? requests.findByCompanyIdAndStatusOrderByResolvedAtDescAndIdDesc(companyId, status, pagina)
+                : requests.findByCompanyIdAndStatusAndRequestedByOrderByResolvedAtDescAndIdDesc(
+                        companyId, status, actingUserId, pagina);
+        return Page.of(toResponses(companyId, filas.getContent()), pagina, filas.getTotalSize());
     }
 
     @Transactional
@@ -250,23 +281,51 @@ public class AuthorizationService {
     }
 
     private AuthorizationDtos.Response toResponse(AuthorizationRequest r) {
-        Long companyId = r.getCompanyId();
-        AuthorizationType t = types.findByIdAndCompanyId(r.getTypeId(), companyId).orElse(null);
-        Optional<AuthorizationRule> rule = r.getRuleId() == null ? Optional.empty()
-                : rules.findByIdAndCompanyId(r.getRuleId(), companyId);
-        AuthorizationLevel level = rule.flatMap(x -> levels.findByIdAndCompanyId(x.getLevelId(), companyId)).orElse(null);
-        String requesterName = users.findByIdAndCompanyId(r.getRequestedBy(), companyId)
-                .map(User::getName).orElse(null);
-        List<AuthorizationDtos.StepResponse> stepList = steps.findByRequestIdOrderByIdAsc(r.getId())
-                .stream().map(s -> new AuthorizationDtos.StepResponse(s.getId(), s.getApproverId(),
-                        users.findByIdAndCompanyId(s.getApproverId(), companyId).map(User::getName).orElse(null),
-                        s.getDecision(), s.getComment(), s.getCreatedAt())).toList();
-        return new AuthorizationDtos.Response(r.getId(),
-                t != null ? t.getCode() : null, t != null ? t.getName() : null, r.getRuleId(),
-                r.getRequestedBy(), requesterName, r.getBranchId(),
-                r.getAmount(), r.getCurrency(), r.getPercent(), r.getPayload(),
-                r.getStatus(), r.getResolutionMode(), r.getReference(),
-                level != null ? level.getId() : null, level != null ? level.getName() : null,
-                r.getCreatedAt(), r.getResolvedAt(), stepList);
+        return toResponses(r.getCompanyId(), List.of(r)).get(0);
+    }
+
+    /** Resuelve los nombres de toda la lista de una vez, no con cinco consultas por fila. */
+    private List<AuthorizationDtos.Response> toResponses(Long companyId, List<AuthorizationRequest> filas) {
+        if (filas.isEmpty()) return List.of();
+        Map<Long, AuthorizationType> tipos = porId(types.findByCompanyIdOrderByNameAsc(companyId), AuthorizationType::getId);
+        Map<Long, AuthorizationRule> reglas = porId(rules.findByCompanyId(companyId), AuthorizationRule::getId);
+        Map<Long, AuthorizationLevel> niveles = porId(levels.findByCompanyIdOrderByRankAsc(companyId), AuthorizationLevel::getId);
+        Map<Long, Branch> sucursales = porId(branches.findByCompanyId(companyId), Branch::getId);
+        Map<Long, List<AuthorizationStep>> pasos = steps
+                .findByRequestIdInOrderByIdAsc(filas.stream().map(AuthorizationRequest::getId).toList())
+                .stream().collect(Collectors.groupingBy(AuthorizationStep::getRequestId));
+        Set<Long> personas = Stream.concat(
+                filas.stream().map(AuthorizationRequest::getRequestedBy),
+                pasos.values().stream().flatMap(List::stream).map(AuthorizationStep::getApproverId))
+                .collect(Collectors.toSet());
+        Map<Long, User> usuarios = porId(users.findByCompanyIdAndIdIn(companyId, personas), User::getId);
+
+        return filas.stream().map(r -> {
+            AuthorizationType t = tipos.get(r.getTypeId());
+            AuthorizationRule rule = r.getRuleId() == null ? null : reglas.get(r.getRuleId());
+            AuthorizationLevel level = rule == null ? null : niveles.get(rule.getLevelId());
+            Branch sucursal = r.getBranchId() == null ? null : sucursales.get(r.getBranchId());
+            List<AuthorizationDtos.StepResponse> decisiones = pasos.getOrDefault(r.getId(), List.of())
+                    .stream().map(s -> new AuthorizationDtos.StepResponse(s.getId(), s.getApproverId(),
+                            nombre(usuarios, s.getApproverId()),
+                            s.getDecision(), s.getComment(), s.getCreatedAt())).toList();
+            return new AuthorizationDtos.Response(r.getId(),
+                    t != null ? t.getCode() : null, t != null ? t.getName() : null, r.getRuleId(),
+                    r.getRequestedBy(), nombre(usuarios, r.getRequestedBy()),
+                    r.getBranchId(), sucursal != null ? sucursal.getName() : null,
+                    r.getAmount(), r.getCurrency(), r.getPercent(), r.getPayload(),
+                    r.getStatus(), r.getResolutionMode(), r.getReference(),
+                    level != null ? level.getId() : null, level != null ? level.getName() : null,
+                    r.getCreatedAt(), r.getResolvedAt(), decisiones);
+        }).toList();
+    }
+
+    private static String nombre(Map<Long, User> usuarios, Long id) {
+        User u = usuarios.get(id);
+        return u == null ? null : u.getName();
+    }
+
+    private static <T> Map<Long, T> porId(List<T> lista, Function<T, Long> id) {
+        return lista.stream().collect(Collectors.toMap(id, Function.identity()));
     }
 }

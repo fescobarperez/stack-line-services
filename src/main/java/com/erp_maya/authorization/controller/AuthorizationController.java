@@ -2,6 +2,7 @@ package com.erp_maya.authorization.controller;
 
 import com.erp_maya.authorization.dto.AuthorizationDtos;
 import com.erp_maya.authorization.service.AuthorizationService;
+import io.micronaut.data.model.Page;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.annotation.*;
 import io.micronaut.security.authentication.Authentication;
@@ -50,6 +51,18 @@ public class AuthorizationController {
     @Get("/pending")
     public List<AuthorizationDtos.Response> pending() {
         return service.pending();
+    }
+
+    /**
+     * Las ya resueltas, de la más reciente a la más antigua: `status` es
+     * `approved`, `rejected` o `cancelled`. Quien no autoriza solo ve las suyas.
+     */
+    @Get("/history")
+    public Page<AuthorizationDtos.Response> history(@QueryValue String status,
+                                                    @QueryValue(defaultValue = "0") int page,
+                                                    @QueryValue(defaultValue = "50") int size,
+                                                    Authentication authentication) {
+        return service.history(status, page, size, userId(authentication));
     }
 
     @Get("/{id}")

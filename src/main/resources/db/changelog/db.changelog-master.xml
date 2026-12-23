@@ -143,6 +143,7 @@
     <include file="changes/111_permission_enforcement.sql" relativeToChangelogFile="true"/>
     <include file="changes/112_audit_via_agent.sql" relativeToChangelogFile="true"/>
     <include file="changes/113_tino_authorization.sql" relativeToChangelogFile="true"/>
+    <include file="changes/114_authorization_types_missing.sql" relativeToChangelogFile="true"/>
 
     <!-- Catalog ingestion migrations keep their original paths because they
          may already be registered in the shared development database. -->
