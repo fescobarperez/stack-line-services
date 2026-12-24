@@ -149,8 +149,18 @@ public class StockService {
     }
 
     @Transactional
-    public Page<StockDtos.Movement> listMovements(Long productId, Pageable pageable) {
+    public Page<StockDtos.Movement> listMovements(Long productId, LocalDate from, LocalDate to, Pageable pageable) {
         Long companyId = tenant.getCompanyId();
+        if (from != null || to != null) {
+            Instant desde = from == null ? Instant.EPOCH : from.atStartOfDay(GUATEMALA).toInstant();
+            Instant hasta = to == null ? Instant.now() : to.plusDays(1).atStartOfDay(GUATEMALA).toInstant();
+            Page<StockMovement> lapso = productId != null
+                    ? movements.findByCompanyIdAndProductIdAndCreatedAtGreaterThanEqualsAndCreatedAtLessThanOrderByCreatedAtDesc(
+                            companyId, productId, desde, hasta, pageable)
+                    : movements.findByCompanyIdAndCreatedAtGreaterThanEqualsAndCreatedAtLessThanOrderByCreatedAtDesc(
+                            companyId, desde, hasta, pageable);
+            return lapso.map(StockService::toMovement);
+        }
         Page<StockMovement> page = (productId != null)
                 ? movements.findByCompanyIdAndProductIdOrderByCreatedAtDesc(companyId, productId, pageable)
                 : movements.findByCompanyIdOrderByCreatedAtDesc(companyId, pageable);
@@ -658,6 +668,22 @@ public class StockService {
             StockLot l = e.getKey() == null ? null : porId.get(e.getKey());
             hechos.add(post(product, branch, user, type, toma, refType, refId, l, l == null ? "" : l.getCode(), null));
             falta = falta.subtract(toma);
+        }
+        return hechos;
+    }
+
+    /**
+     * Deshace todo lo que se movió con una referencia: cada movimiento, con el
+     * signo contrario y en su mismo lote y ubicación. Si lo que hay que volver a
+     * sacar de un lote ya no está, falla y dice cuál.
+     */
+    @Transactional
+    public List<StockMovement> undo(String refType, String refId, String type, @Nullable User user) {
+        List<StockMovement> hechos = new ArrayList<>();
+        for (StockMovement m : movements.deReferencia(tenant.getCompanyId(), refType, refId)) {
+            LotRef lote = m.getLot() == null ? null : new LotRef(m.getLot().getId(), null, null);
+            hechos.addAll(move(m.getProduct(), m.getBranch(), user, type, m.getQuantity().negate(),
+                    refType, refId, lote, m.getLocation()));
         }
         return hechos;
     }

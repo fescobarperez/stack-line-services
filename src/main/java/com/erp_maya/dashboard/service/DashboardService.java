@@ -86,7 +86,8 @@ public class DashboardService {
         for (Object[] r : sales.amountsSince(companyId, from)) {
             LocalDate d = ((Instant) r[0]).atZone(ZONE).toLocalDate();
             totalByDay.merge(d, bd(r[1]), BigDecimal::add);
-            countByDay.merge(d, 1L, Long::sum);
+            // Una nota de crédito resta del total, pero no es un ticket.
+            countByDay.merge(d, bd(r[1]).signum() < 0 ? 0L : 1L, Long::sum);
         }
         // Serie continua con ceros para días sin ventas.
         List<TrendPoint> trend = new ArrayList<>();
@@ -118,7 +119,8 @@ public class DashboardService {
 
     private List<RecentTicket> recentTickets(Long companyId) {
         return sales.recentTickets(companyId, Pageable.from(0, 8)).stream()
-                .map(r -> new RecentTicket((String) r[0], (Instant) r[1], (String) r[2], (String) r[3], bd(r[4])))
+                .map(r -> new RecentTicket((String) r[0], (Instant) r[1], (String) r[2], (String) r[3], bd(r[4]),
+                        r[5] != null ? (String) r[5] : "none"))
                 .toList();
     }
 }

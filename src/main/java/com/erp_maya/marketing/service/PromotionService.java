@@ -11,12 +11,17 @@ import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 @Singleton
 public class PromotionService {
+
+    private static final ZoneId ZONE = ZoneId.systemDefault();
 
     private final PromotionRepository repository;
     private final PromotionUsageRepository usages;
@@ -30,22 +35,14 @@ public class PromotionService {
 
     @Transactional
     public List<PromotionDtos.Response> list() {
-        Long companyId = tenant.getCompanyId();
-        Map<Long, long[]> agg = new HashMap<>();     // promoId → [uses, tickets]
-        Map<Long, BigDecimal> saved = new HashMap<>();
-        for (Object[] r : usages.aggregateByPromotion(companyId)) {
-            Long pid = ((Number) r[0]).longValue();
-            agg.put(pid, new long[]{ ((Number) r[1]).longValue(), ((Number) r[3]).longValue() });
-            saved.put(pid, (BigDecimal) r[2]);
-        }
-        return repository.findByCompanyId(companyId).stream()
-                .map(p -> toResponse(p, agg.get(p.getId()), saved.get(p.getId()))).toList();
+        Map<Long, Metrics> metrics = metrics();
+        return repository.findByCompanyId(tenant.getCompanyId()).stream()
+                .map(p -> toResponse(p, metrics.get(p.getId()))).toList();
     }
 
     @Transactional
     public PromotionDtos.Response get(Long id) {
-        Promotion p = find(id);
-        return toResponse(p, metricsFor(p.getId()), savedFor(p.getId()));
+        return toResponse(find(id), metrics().get(id));
     }
 
     @Transactional
@@ -53,14 +50,14 @@ public class PromotionService {
         Promotion p = new Promotion();
         p.setCompanyId(tenant.getCompanyId());
         apply(p, req);
-        return toResponse(repository.save(p), null, null);
+        return toResponse(repository.save(p), null);
     }
 
     @Transactional
     public PromotionDtos.Response update(Long id, PromotionDtos.Request req) {
         Promotion p = find(id);
         apply(p, req);
-        return toResponse(repository.update(p), metricsFor(id), savedFor(id));
+        return toResponse(repository.update(p), metrics().get(id));
     }
 
     @Transactional
@@ -74,23 +71,32 @@ public class PromotionService {
         Promotion p = find(id);
         usages.save(new PromotionUsage(tenant.getCompanyId(), p.getId(),
                 req.saleId(), req.amountSaved(), req.reference()));
-        return toResponse(p, metricsFor(id), savedFor(id));
+        return toResponse(p, metrics().get(id));
     }
 
-    private long[] metricsFor(Long promoId) {
-        for (Object[] r : usages.aggregateByPromotion(tenant.getCompanyId())) {
-            if (((Number) r[0]).longValue() == promoId) {
-                return new long[]{ ((Number) r[1]).longValue(), ((Number) r[3]).longValue() };
-            }
+    /** Uso de una promoción: lo acumulado y lo del mes. */
+    private record Metrics(int uses, BigDecimal savings, int tickets, int usesMonth, int usesPrevMonth) {}
+
+    /**
+     * Desde cuándo cuenta el mes en curso y qué tramo del anterior se le compara: los mismos
+     * días transcurridos. Contra el mes anterior completo, a principios de mes todo parecería caída.
+     */
+    record MonthCutoffs(Instant month, Instant prevMonth, Instant prevCutoff) {
+        static MonthCutoffs at(ZonedDateTime now) {
+            ZonedDateTime month = now.toLocalDate().withDayOfMonth(1).atStartOfDay(now.getZone());
+            return new MonthCutoffs(month.toInstant(), month.minusMonths(1).toInstant(), now.minusMonths(1).toInstant());
         }
-        return null;
     }
 
-    private BigDecimal savedFor(Long promoId) {
-        for (Object[] r : usages.aggregateByPromotion(tenant.getCompanyId())) {
-            if (((Number) r[0]).longValue() == promoId) return (BigDecimal) r[2];
+    /** Métricas por promoción; las que nunca se han usado no aparecen. */
+    private Map<Long, Metrics> metrics() {
+        MonthCutoffs c = MonthCutoffs.at(ZonedDateTime.now(ZONE));
+        Map<Long, Metrics> byPromotion = new HashMap<>();
+        for (Object[] r : usages.aggregateByPromotion(tenant.getCompanyId(), c.month(), c.prevMonth(), c.prevCutoff())) {
+            byPromotion.put(((Number) r[0]).longValue(), new Metrics(((Number) r[1]).intValue(), (BigDecimal) r[2],
+                    ((Number) r[3]).intValue(), ((Number) r[4]).intValue(), ((Number) r[5]).intValue()));
         }
-        return null;
+        return byPromotion;
     }
 
     private void apply(Promotion p, PromotionDtos.Request req) {
@@ -118,13 +124,12 @@ public class PromotionService {
                 .orElseThrow(() -> new ResourceNotFoundException("Promoción " + id + " no encontrada"));
     }
 
-    private static PromotionDtos.Response toResponse(Promotion p, long[] metrics, BigDecimal savings) {
-        int uses = metrics != null ? (int) metrics[0] : 0;
-        int tickets = metrics != null ? (int) metrics[1] : 0;
+    private static PromotionDtos.Response toResponse(Promotion p, Metrics metrics) {
+        Metrics m = metrics != null ? metrics : new Metrics(0, BigDecimal.ZERO, 0, 0, 0);
         return new PromotionDtos.Response(p.getId(), p.getName(), p.getPromoType(), p.getStatus(),
                 p.getValue(), p.getCategory(), p.getProduct(), p.getClientType(), p.getBranches(),
                 p.getDays(), p.getHoraInicio(), p.getHoraFin(), p.getMinCompra(),
                 p.getNxmN(), p.getNxmM(), p.getDateStart(), p.getDateEnd(), p.getDescription(),
-                uses, savings != null ? savings : BigDecimal.ZERO, tickets);
+                m.uses(), m.savings(), m.tickets(), m.usesMonth(), m.usesPrevMonth());
     }
 }

@@ -189,6 +189,8 @@ public class UserService {
                 u.getStatus(), u.getLastSeenAt(),
                 u.getManagerId(), managerName,
                 u.getAuthLevelId(), lvl != null ? lvl.getName() : null, lvl != null ? lvl.getRank() : null,
-                scope, u.getPhone(), u.isWhatsappStaff(), u.isWhatsappAlerts());
+                scope, u.getPhone(), u.isWhatsappStaff(), u.isWhatsappAlerts(),
+                "active".equals(u.getStatus())
+                        && PresenceService.enLinea(u.getLastSeenAt(), java.time.Instant.now()));
     }
 }

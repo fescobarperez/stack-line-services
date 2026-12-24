@@ -1,6 +1,11 @@
 package com.erp_maya.marketing.service;
 
+import com.erp_maya.catalog.domain.Category;
+import com.erp_maya.catalog.repository.CategoryRepository;
+import com.erp_maya.catalog.service.CategoryTree;
 import com.erp_maya.common.TenantContext;
+import com.erp_maya.company.domain.Branch;
+import com.erp_maya.company.repository.BranchRepository;
 import com.erp_maya.marketing.domain.Promotion;
 import com.erp_maya.marketing.dto.PromotionEngineDtos.*;
 import com.erp_maya.marketing.repository.PromotionRepository;
@@ -29,10 +34,15 @@ import java.util.*;
 public class PromotionEngineService {
 
     private final PromotionRepository promotions;
+    private final BranchRepository branches;
+    private final CategoryRepository categories;
     private final TenantContext tenant;
 
-    public PromotionEngineService(PromotionRepository promotions, TenantContext tenant) {
+    public PromotionEngineService(PromotionRepository promotions, BranchRepository branches,
+                                  CategoryRepository categories, TenantContext tenant) {
         this.promotions = promotions;
+        this.branches = branches;
+        this.categories = categories;
         this.tenant = tenant;
     }
 
@@ -61,10 +71,12 @@ public class PromotionEngineService {
         Map<Long, Long> linePromotion = new HashMap<>();          // productId -> promotionId
         List<AppliedPromotion> applied = new ArrayList<>();
 
+        List<Category> arbol = categories.findByCompanyId(tenant.getCompanyId());
         for (Promotion p : eligible(req, today, now)) {
+            Set<String> deCategoria = CategoryTree.nombresConSubcategorias(arbol, p.getCategory());
             Map<Long, BigDecimal> share = switch (String.valueOf(p.getPromoType())) {
-                case "pct_desc"   -> pctDesc(p, items);
-                case "nxm"        -> nxm(p, items);
+                case "pct_desc"   -> pctDesc(p, items, deCategoria);
+                case "nxm"        -> nxm(p, items, deCategoria);
                 case "precio_esp" -> specialPrice(p, items);
                 case "monto_fijo" -> spread(p.getValue(), items, i -> true);
                 case "min_compra" -> subtotal.compareTo(nz(p.getMinCompra())) >= 0
@@ -100,6 +112,7 @@ public class PromotionEngineService {
     // ── Filtro de vigencia ───────────────────────────────────────────────
     private List<Promotion> eligible(ApplyRequest req, LocalDate today, LocalTime now) {
         String clientType = req.clientType() == null ? "Consumidor final" : req.clientType();
+        List<Branch> sucursales = branches.findByCompanyId(tenant.getCompanyId());
         return promotions.findByCompanyId(tenant.getCompanyId()).stream()
                 .filter(p -> "active".equals(p.getStatus()))
                 .filter(p -> p.getDateStart() == null || !today.isBefore(p.getDateStart()))
@@ -108,7 +121,20 @@ public class PromotionEngineService {
                 .filter(p -> matchesHour(p, now))
                 .filter(p -> p.getClientType() == null || "Todos".equals(p.getClientType())
                         || p.getClientType().equals(clientType))
+                .filter(p -> matchesBranch(p.getBranches(), req.branchId(), sucursales))
                 .toList();
+    }
+
+    /**
+     * La promoción guarda el nombre de la sucursal, o «Todas». Un nombre que no es
+     * de ninguna sucursal de la empresa no restringe: la pantalla ofrecía una lista
+     * de ejemplo y esas promociones siempre se aplicaron en todas.
+     */
+    static boolean matchesBranch(String nombre, Long branchId, List<Branch> sucursales) {
+        if (nombre == null || nombre.isBlank() || "Todas".equalsIgnoreCase(nombre.trim())) return true;
+        List<Long> ids = sucursales.stream()
+                .filter(b -> nombre.trim().equalsIgnoreCase(b.getName())).map(Branch::getId).toList();
+        return ids.isEmpty() || ids.contains(branchId);
     }
 
     /** `days` es "0,6" (0 = domingo), como lo guarda el módulo de Promociones. */
@@ -132,26 +158,29 @@ public class PromotionEngineService {
     }
 
     // ── Cálculo por tipo ─────────────────────────────────────────────────
-    private static Map<Long, BigDecimal> pctDesc(Promotion p, List<CartItem> items) {
+    private static Map<Long, BigDecimal> pctDesc(Promotion p, List<CartItem> items, Set<String> deCategoria) {
         BigDecimal pct = nz(p.getValue());
         Map<Long, BigDecimal> out = new LinkedHashMap<>();
         for (CartItem i : items) {
-            if (p.getCategory() != null && !p.getCategory().isBlank()
-                    && !p.getCategory().equalsIgnoreCase(i.category())) continue;
+            if (!deCategoria.isEmpty() && !esDe(i, deCategoria)) continue;
             BigDecimal base = i.unitPrice().multiply(i.quantity());
             out.put(i.productId(), base.multiply(pct).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP));
         }
         return out;
     }
 
+    private static boolean esDe(CartItem i, Set<String> categorias) {
+        return i.category() != null && categorias.contains(i.category().trim().toLowerCase());
+    }
+
     /** Por cada N unidades, M salen gratis. */
-    private static Map<Long, BigDecimal> nxm(Promotion p, List<CartItem> items) {
+    private static Map<Long, BigDecimal> nxm(Promotion p, List<CartItem> items, Set<String> deCategoria) {
         if (p.getNxmN() == null || p.getNxmN() <= 0 || p.getNxmM() == null) return Map.of();
         Map<Long, BigDecimal> out = new LinkedHashMap<>();
         for (CartItem i : items) {
             boolean byName = p.getProduct() != null && p.getProduct().equalsIgnoreCase(i.name());
             boolean byCat  = (p.getProduct() == null || p.getProduct().isBlank())
-                    && p.getCategory() != null && p.getCategory().equalsIgnoreCase(i.category());
+                    && esDe(i, deCategoria);
             if (!byName && !byCat) continue;
             int qty = i.quantity().intValue();
             int free = (qty / p.getNxmN()) * p.getNxmM();

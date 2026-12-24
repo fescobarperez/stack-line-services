@@ -25,7 +25,7 @@ final class ReorderRules {
      * sus reversas (anulación, devolución y reapertura de la cita). Traslados,
      * reacomodos y ajustes no son consumo.
      */
-    static final Set<String> CONSUMO = Set.of("sale", "sale_void", "return", "project_consumption",
+    static final Set<String> CONSUMO = Set.of("sale", "sale_void", "return", "return_void", "project_consumption",
             "clinical_consumption", "clinical_return");
 
     static final int DIAS_POR_DEFECTO = 30;

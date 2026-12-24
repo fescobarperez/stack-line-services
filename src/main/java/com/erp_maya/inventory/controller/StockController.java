@@ -18,6 +18,7 @@ import io.micronaut.http.annotation.Status;
 import io.micronaut.security.authentication.Authentication;
 import jakarta.validation.Valid;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @Controller("/api/stock")
@@ -39,9 +40,12 @@ public class StockController {
         return service.listStock(branchId, productId);
     }
 
+    /** Kárdex, lo más reciente primero. `from` y `to` (YYYY-MM-DD, ambos incluidos) acotan el lapso. */
     @Get("/movements")
-    public Page<StockDtos.Movement> movements(@Nullable @QueryValue Long productId, Pageable pageable) {
-        return service.listMovements(productId, pageable);
+    public Page<StockDtos.Movement> movements(@Nullable @QueryValue Long productId,
+                                              @Nullable @QueryValue LocalDate from, @Nullable @QueryValue LocalDate to,
+                                              Pageable pageable) {
+        return service.listMovements(productId, from, to, pageable);
     }
 
     @Post("/adjustments")

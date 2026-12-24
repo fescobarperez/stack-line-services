@@ -1,6 +1,7 @@
 package com.erp_maya.nav.service;
 
 import com.erp_maya.common.TenantContext;
+import com.erp_maya.fel.service.FelService;
 import com.erp_maya.inventory.service.InventoryAlertService;
 import com.erp_maya.nav.dto.NavCounters;
 import com.erp_maya.nav.repository.NavCounterRepository;
@@ -23,13 +24,15 @@ public class NavCounterService {
     private final NavCounterRepository repo;
     private final InventoryAlertService inventoryAlerts;
     private final ReceivableAgingService aging;
+    private final FelService fel;
     private final TenantContext tenant;
 
     public NavCounterService(NavCounterRepository repo, InventoryAlertService inventoryAlerts,
-                             ReceivableAgingService aging, TenantContext tenant) {
+                             ReceivableAgingService aging, FelService fel, TenantContext tenant) {
         this.repo = repo;
         this.inventoryAlerts = inventoryAlerts;
         this.aging = aging;
+        this.fel = fel;
         this.tenant = tenant;
     }
 
@@ -48,6 +51,7 @@ public class NavCounterService {
                 repo.trasladosAbiertos(companyId),
                 repo.cotizacionesParaAsesor(companyId),
                 cxc,
-                repo.facturasProveedorVencidas(companyId, today));
+                repo.facturasProveedorVencidas(companyId, today),
+                fel.modo());
     }
 }

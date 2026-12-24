@@ -7,6 +7,7 @@ import io.micronaut.data.jpa.repository.JpaRepository;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.Pageable;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 
@@ -17,6 +18,13 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
 
     Page<StockMovement> findByCompanyIdAndProductIdOrderByCreatedAtDesc(
             Long companyId, Long productId, Pageable pageable);
+
+    /** Los de un lapso: desde `desde` (incluido) hasta `hasta` (sin incluir). */
+    Page<StockMovement> findByCompanyIdAndCreatedAtGreaterThanEqualsAndCreatedAtLessThanOrderByCreatedAtDesc(
+            Long companyId, Instant desde, Instant hasta, Pageable pageable);
+
+    Page<StockMovement> findByCompanyIdAndProductIdAndCreatedAtGreaterThanEqualsAndCreatedAtLessThanOrderByCreatedAtDesc(
+            Long companyId, Long productId, Instant desde, Instant hasta, Pageable pageable);
 
     /**
      * Los movimientos de un producto en una sucursal con ciertas referencias,

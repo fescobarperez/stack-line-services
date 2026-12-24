@@ -16,12 +16,17 @@ public final class PromotionDtos {
                           String days, String horaInicio, String horaFin, BigDecimal minCompra,
                           Integer nxmN, Integer nxmM, LocalDate dateStart, LocalDate dateEnd, String description) {}
 
+    /**
+     * {@code uses}, {@code savings} y {@code tickets} son de siempre. {@code usesMonth} son los usos
+     * del mes en curso y {@code usesPrevMonth} los de los mismos días del mes anterior.
+     */
     @Serdeable
     public record Response(Long id, String name, String promoType, String status,
                            BigDecimal value, String category, String product, String clientType, String branches,
                            String days, String horaInicio, String horaFin, BigDecimal minCompra,
                            Integer nxmN, Integer nxmM, LocalDate dateStart, LocalDate dateEnd, String description,
-                           Integer uses, BigDecimal savings, Integer tickets) {}
+                           Integer uses, BigDecimal savings, Integer tickets,
+                           Integer usesMonth, Integer usesPrevMonth) {}
 
     /** Registro de una aplicación de la promoción (tracking, p.ej. desde POS). */
     @Serdeable

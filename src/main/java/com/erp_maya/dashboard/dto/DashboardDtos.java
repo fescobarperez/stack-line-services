@@ -30,8 +30,10 @@ public final class DashboardDtos {
     @Serdeable
     public record LowStockItem(Long productId, String sku, String name, BigDecimal stock, BigDecimal minStock) {}
 
+    /** {@code felStatus}: estado del último DTE de la venta, o {@code none} si no tiene. */
     @Serdeable
-    public record RecentTicket(String docNumber, Instant saleDate, String branch, String paymentMethod, BigDecimal total) {}
+    public record RecentTicket(String docNumber, Instant saleDate, String branch, String paymentMethod, BigDecimal total,
+                               String felStatus) {}
 
     @Serdeable
     public record Dashboard(Kpis kpis, List<TrendPoint> salesTrend, List<TopProduct> topProducts,

@@ -1,7 +1,9 @@
 package com.erp_maya.stockcount.service;
 
 import com.erp_maya.catalog.domain.Product;
+import com.erp_maya.catalog.repository.CategoryRepository;
 import com.erp_maya.catalog.repository.ProductRepository;
+import com.erp_maya.catalog.service.CategoryTree;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.company.domain.Branch;
@@ -22,7 +24,9 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /** Toma física. Crea la sesión tomando foto del stock; al cerrar aplica el ajuste de kardex. */
 @Singleton
@@ -32,15 +36,17 @@ public class StockCountService {
     private final ProductRepository products;
     private final ProductStockRepository stock;
     private final BranchRepository branches;
+    private final CategoryRepository categories;
     private final StockService stockService;
     private final TenantContext tenant;
 
     public StockCountService(StockCountRepository counts, ProductRepository products, ProductStockRepository stock,
-                             BranchRepository branches, StockService stockService, TenantContext tenant) {
+                             BranchRepository branches, CategoryRepository categories, StockService stockService, TenantContext tenant) {
         this.counts = counts;
         this.products = products;
         this.stock = stock;
         this.branches = branches;
+        this.categories = categories;
         this.stockService = stockService;
         this.tenant = tenant;
     }
@@ -94,10 +100,14 @@ public class StockCountService {
                 productRef.putIfAbsent(pid, ps.getProduct());
             }
             String cat = req.category();
+            Set<Long> ramas = req.categoryId() == null ? null
+                    : CategoryTree.conSubcategorias(categories.findByCompanyId(companyId), List.of(req.categoryId()));
             boolean filterCat = cat != null && !cat.isBlank() && !"all".equalsIgnoreCase(cat);
             for (Map.Entry<Long, BigDecimal> e : byProduct.entrySet()) {
                 Product product = productRef.get(e.getKey());
-                if (filterCat) {
+                if (ramas != null) {
+                    if (product.getCategory() == null || !ramas.contains(product.getCategory().getId())) continue;
+                } else if (filterCat) {
                     String pcat = product.getCategory() != null ? product.getCategory().getName() : null;
                     if (pcat == null || !pcat.equalsIgnoreCase(req.categoryLabel()) && !pcat.equalsIgnoreCase(cat)) continue;
                 }

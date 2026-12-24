@@ -26,5 +26,7 @@ public final class UserDtos {
                            Long managerId, String managerName,
                            Long authLevelId, String authLevelName, Short authLevelRank,
                            java.util.List<Long> branchIds,
-                           String phone, boolean whatsappStaff, boolean whatsappAlerts) {}
+                           String phone, boolean whatsappStaff, boolean whatsappAlerts,
+                           /** Tiene la app abierta ahora (ver PresenceService). */
+                           boolean online) {}
 }

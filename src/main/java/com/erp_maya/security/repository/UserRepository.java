@@ -5,6 +5,7 @@ import io.micronaut.data.annotation.Query;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.jpa.repository.JpaRepository;
 
+import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -19,6 +20,11 @@ public interface UserRepository extends JpaRepository<User, Long> {
     List<User> findByCompanyIdAndIdIn(Long companyId, Collection<Long> ids);
 
     Optional<User> findByCompanyIdAndEmail(Long companyId, String email);
+
+    /** Anota que el usuario sigue activo, si no se anotó ya después de `limite`. */
+    @Query("UPDATE User u SET u.lastSeenAt = :ahora WHERE u.id = :id AND u.companyId = :companyId "
+            + "AND (u.lastSeenAt IS NULL OR u.lastSeenAt < :limite)")
+    int updateLastSeen(Long id, Long companyId, Instant ahora, Instant limite);
 
     /** Usuario de sistema «Asistente» de la empresa (ver ServiceTokenService). */
     Optional<User> findFirstByCompanyIdAndStatus(Long companyId, String status);

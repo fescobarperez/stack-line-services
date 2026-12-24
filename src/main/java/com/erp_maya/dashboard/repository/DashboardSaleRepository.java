@@ -13,8 +13,8 @@ import java.util.List;
 @Repository
 public interface DashboardSaleRepository extends JpaRepository<Sale, Long> {
 
-    /** [ SUM(total), COUNT ] de las ventas desde una fecha. */
-    @Query("SELECT COALESCE(SUM(s.signedTotal), 0), COUNT(s) FROM Sale s WHERE s.companyId = :companyId AND s.status <> 'cancelled' AND s.saleDate >= :from")
+    /** [ SUM(total), COUNT ] de las ventas desde una fecha. Las notas de crédito restan del total y no cuentan como venta. */
+    @Query("SELECT COALESCE(SUM(s.signedTotal), 0), COUNT(CASE WHEN s.docType IN ('NCRE','NABN') THEN NULL ELSE s.id END) FROM Sale s WHERE s.companyId = :companyId AND s.status <> 'cancelled' AND s.saleDate >= :from")
     List<Object[]> totalsSince(Long companyId, Instant from);
 
     /** [ saleDate, total ] de las ventas desde una fecha (para la serie diaria). */
@@ -25,12 +25,17 @@ public interface DashboardSaleRepository extends JpaRepository<Sale, Long> {
     @Query("SELECT s.branch.id, s.branch.name, SUM(s.signedTotal) FROM Sale s WHERE s.companyId = :companyId AND s.status <> 'cancelled' AND s.saleDate >= :from GROUP BY s.branch.id, s.branch.name ORDER BY SUM(s.signedTotal) DESC")
     List<Object[]> branchSalesSince(Long companyId, Instant from);
 
-    /** [ docNumber, saleDate, branchName, paymentMethod, total ] de las ventas más recientes. */
-    @Query("SELECT s.docNumber, s.saleDate, s.branch.name, s.paymentMethod, s.signedTotal FROM Sale s WHERE s.companyId = :companyId AND s.status <> 'cancelled' ORDER BY s.saleDate DESC")
+    /**
+     * [ docNumber, saleDate, branchName, paymentMethod, total, estado de su último DTE ] de las
+     * ventas más recientes. El estado es null si la venta no tiene DTE.
+     */
+    @Query("SELECT s.docNumber, s.saleDate, s.branch.name, s.paymentMethod, s.signedTotal, "
+         + "(SELECT f.status FROM FelDocument f WHERE f.id = (SELECT MAX(g.id) FROM FelDocument g WHERE g.sale.id = s.id)) "
+         + "FROM Sale s WHERE s.companyId = :companyId AND s.status <> 'cancelled' ORDER BY s.saleDate DESC")
     List<Object[]> recentTickets(Long companyId, Pageable pageable);
 
     /** [ branchId, branchName, COUNT, SUM(total) ] por sucursal desde una fecha (reporte de ventas). */
-    @Query("SELECT s.branch.id, s.branch.name, COUNT(s), SUM(s.signedTotal) FROM Sale s WHERE s.companyId = :companyId AND s.status <> 'cancelled' AND s.saleDate >= :from GROUP BY s.branch.id, s.branch.name ORDER BY SUM(s.signedTotal) DESC")
+    @Query("SELECT s.branch.id, s.branch.name, COUNT(CASE WHEN s.docType IN ('NCRE','NABN') THEN NULL ELSE s.id END), SUM(s.signedTotal) FROM Sale s WHERE s.companyId = :companyId AND s.status <> 'cancelled' AND s.saleDate >= :from GROUP BY s.branch.id, s.branch.name ORDER BY SUM(s.signedTotal) DESC")
     List<Object[]> branchSalesWithCountSince(Long companyId, Instant from);
 
     /** [ paymentMethod, SUM(total) ] por método de pago desde una fecha. */

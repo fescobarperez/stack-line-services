@@ -15,7 +15,8 @@ import io.micronaut.serde.annotation.Serdeable;
  *                   del asistente o con solicitudes de cambio sin atender
  * @param cxc        facturas por cobrar vencidas (igual que Cuentas por Cobrar)
  * @param cxp        facturas de proveedor vencidas sin pagar
+ * @param felMode    cómo se certifica (no es un contador): {@code simulado} = no se envía a la SAT
  */
 @Serdeable
 public record NavCounters(long billing, long returns, long inventory, long purchases,
-                          long transfers, long quotes, long cxc, long cxp) {}
+                          long transfers, long quotes, long cxc, long cxp, String felMode) {}

@@ -1,5 +1,6 @@
 package com.erp_maya.stockcount.dto;
 
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.serde.annotation.Serdeable;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotNull;
@@ -20,7 +21,9 @@ public final class StockCountDtos {
     @Serdeable
     public record Request(String docNumber, @NotNull Long branchId, LocalDate countDate,
                           String responsible, String category, String categoryLabel, String notes,
-                          @Valid List<ItemRequest> items) {}
+                          @Valid List<ItemRequest> items,
+                          /** Categoría a contar, con sus subcategorías. Sin valor se compara por nombre. */
+                          @Nullable Long categoryId) {}
 
     @Serdeable
     public record ItemResponse(Long id, Long productId, String productName, String sku, String unit,
