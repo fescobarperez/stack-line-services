@@ -6,10 +6,12 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.TimeZone;
 
 public class Application {
 
     public static void main(String[] args) {
+        usarHoraDeGuatemala();
         cargarDotEnv();
         // `dev` por defecto para que el ambiente no dependa de cómo se lance.
         // MICRONAUT_ENVIRONMENTS sigue ganando: en el servidor lo pone el
@@ -18,6 +20,21 @@ public class Application {
                 .mainClass(Application.class)
                 .defaultEnvironments("dev")
                 .start();
+    }
+
+    /**
+     * Fija la hora de Guatemala para todo el proceso, sin importar la del servidor.
+     *
+     * El contenedor corre en UTC: desde las 18:00 de aquí, «hoy» ya era mañana.
+     * Una venta de la noche del último día del mes se asentaba en el mes
+     * siguiente, y el turno abierto esa tarde parecía de otro día.
+     *
+     * Va antes que nada: varias clases guardan la zona al cargarse, y la conexión
+     * a Postgres la toma al abrirse. Las horas se guardan con zona, así que lo ya
+     * guardado no cambia.
+     */
+    static void usarHoraDeGuatemala() {
+        TimeZone.setDefault(TimeZone.getTimeZone("America/Guatemala"));
     }
 
     /**
