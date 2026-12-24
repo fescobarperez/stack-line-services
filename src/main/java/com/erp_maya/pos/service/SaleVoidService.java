@@ -16,6 +16,8 @@ import com.erp_maya.pos.dto.SaleDtos;
 import com.erp_maya.pos.repository.CashRegisterRepository;
 import com.erp_maya.pos.repository.SaleRepository;
 import com.erp_maya.receivable.repository.PaymentRepository;
+import com.erp_maya.returns.domain.CreditNote;
+import com.erp_maya.returns.repository.CreditNoteRepository;
 import com.erp_maya.security.domain.User;
 import com.erp_maya.security.repository.UserRepository;
 import com.erp_maya.settings.repository.CompanySettingRepository;
@@ -44,6 +46,9 @@ import java.util.Map;
  * Y queda en estado 'cancelled', el que ya excluyen el saldo de clientes, la
  * antigüedad de CxC, lo facturado de proyectos, el tablero y los reportes.
  *
+ * Sirve igual para una nota de crédito: lo devuelto vuelve a salir de bodega,
+ * el dinero vuelve a contar en el turno y su partida se revierte.
+ *
  * Se niega a anular lo que no se puede deshacer limpio: una venta con abonos
  * (el dinero ya entró contra ella), una con notas de crédito vigentes, o una
  * fuera del plazo que la empresa configure (fel.annul_max_hours).
@@ -61,12 +66,13 @@ public class SaleVoidService {
     private final PostingService posting;
     private final FelService fel;
     private final CompanySettingRepository settings;
+    private final CreditNoteRepository notes;
     private final TenantContext tenant;
 
     public SaleVoidService(SaleRepository sales, PaymentRepository payments, PromotionUsageRepository promotionUsage,
                            CashRegisterRepository registers, UserRepository users, StockService stock,
                            JournalEntryRepository entries, PostingService posting, FelService fel,
-                           CompanySettingRepository settings, TenantContext tenant) {
+                           CompanySettingRepository settings, CreditNoteRepository notes, TenantContext tenant) {
         this.sales = sales;
         this.payments = payments;
         this.promotionUsage = promotionUsage;
@@ -77,6 +83,7 @@ public class SaleVoidService {
         this.posting = posting;
         this.fel = fel;
         this.settings = settings;
+        this.notes = notes;
         this.tenant = tenant;
     }
 
@@ -89,7 +96,7 @@ public class SaleVoidService {
         String razon = motivo == null ? "" : motivo.trim();
 
         if ("cancelled".equalsIgnoreCase(s.getStatus())) {
-            throw new IllegalStateException("La venta " + doc + " ya está anulada.");
+            throw new IllegalStateException("El documento " + doc + " ya está anulado.");
         }
         if (razon.length() < 5) {
             throw new IllegalStateException("Escribe el motivo de la anulación (al menos 5 caracteres).");
@@ -105,13 +112,22 @@ public class SaleVoidService {
                     + "no se puede anular mientras tenga abonos aplicados.");
         }
         if (sales.existsByCompanyIdAndRelatedSaleIdAndStatusNot(companyId, s.getId(), "cancelled")) {
-            throw new IllegalStateException("La venta " + doc + " tiene notas de crédito vigentes; anúlalas primero.");
+            throw new IllegalStateException("La venta " + doc + " tiene notas de crédito o débito vigentes; anúlalas primero.");
         }
 
         User user = userId == null ? null : users.findByIdAndCompanyId(userId, companyId).orElse(null);
 
+        // Una nota de crédito se deshace al revés: lo devuelto vuelve a salir de
+        // bodega y el dinero vuelve a contar en el turno.
+        boolean esNota = SaleService.resta(s);
+        CreditNote nota = esNota ? notes.findByCompanyIdAndDocumentId(companyId, s.getId()).orElse(null) : null;
+        if (esNota) {
+            stock.undo("credit_note", doc, "return_void", user);
+            stock.undo("sale", doc, "return_void", user);   // notas emitidas antes de la 118
+        }
+
         // Inventario: el movimiento inverso del que hizo la venta (que restó la cantidad).
-        for (SaleItem item : s.getItems()) {
+        for (SaleItem item : esNota ? List.<SaleItem>of() : s.getItems()) {
             if (item.getProduct() == null) continue;   // renglón de servicio
             // Regresa a los lotes de los que salió la venta (sin lotes, como siempre).
             stock.returnToOrigin(item.getProduct(), s.getBranch(), user, "sale_void",
@@ -124,29 +140,36 @@ public class SaleVoidService {
         CashRegister r = s.getCashRegister();
         if (r != null && !s.isCredit() && "open".equals(r.getStatus())) {
             BigDecimal total = s.getTotal() != null ? s.getTotal() : BigDecimal.ZERO;
-            r.setSalesTotal(r.getSalesTotal().subtract(total));
-            // Cada pago sale de su medio (pago dividido, 103).
-            Map<String, BigDecimal> medios = SaleService.medios(s, total);
-            r.setSalesCash(r.getSalesCash().subtract(medios.get(SalePaymentRules.EFECTIVO)));
-            r.setSalesCard(r.getSalesCard().subtract(medios.get(SalePaymentRules.TARJETA)));
+            if (nota != null) {
+                ShiftTotals.devolver(r, s.getPaymentMethod(), total.negate());
+            } else {
+                r.setSalesTotal(r.getSalesTotal().subtract(total));
+                // Cada pago sale de su medio (pago dividido, 103).
+                Map<String, BigDecimal> medios = SaleService.medios(s, total);
+                r.setSalesCash(r.getSalesCash().subtract(medios.get(SalePaymentRules.EFECTIVO)));
+                r.setSalesCard(r.getSalesCard().subtract(medios.get(SalePaymentRules.TARJETA)));
+            }
             registers.update(r);
         }
 
         // Contabilidad: la partida de la venta queda como está y la anulación
-        // registra su contrapartida, con los mismos montos (con signo, como la
-        // venta: una NCRE los trae negativos) y el mismo centro de costo.
+        // registra su contrapartida, con los mismos montos y centro de costo. La
+        // de una nota de crédito es su misma plantilla con los montos en negativo:
+        // así revierte las cuentas que la empresa le haya puesto.
         JournalEntry original = entries.findByCompanyIdAndSourceTypeAndSourceId(companyId, "sale", s.getId()).stream()
                 .filter(e -> e.getReversesEntryId() == null && !"void".equalsIgnoreCase(e.getStatus()))
                 .findFirst().orElse(null);
         if (original != null) {
-            BigDecimal total = s.getSignedTotal() != null ? s.getSignedTotal()
-                    : (s.getTotal() != null ? s.getTotal() : BigDecimal.ZERO);
+            BigDecimal total = SaleService.signedOf(s);
             BigDecimal iva = s.getTax() != null ? s.getTax() : BigDecimal.ZERO;
             if (total.signum() < 0) iva = iva.negate();
             Long centro = original.getLines().stream()
                     .map(l -> l.getCostCenterId()).filter(c -> c != null).findFirst().orElse(null);
             String desc = "Anulación " + doc + ": " + (razon.length() > 120 ? razon.substring(0, 120) : razon);
-            posting.postCase(s.isCredit() ? PostingCase.POS_ANULACION_CREDITO : PostingCase.POS_ANULACION_CONTADO,
+            PostingCase caso = esNota
+                    ? (s.isCredit() ? PostingCase.POS_NOTA_CREDITO_CREDITO : PostingCase.POS_NOTA_CREDITO_CONTADO)
+                    : (s.isCredit() ? PostingCase.POS_ANULACION_CREDITO : PostingCase.POS_ANULACION_CONTADO);
+            posting.postCase(caso,
                     "sale_void", s.getId(), LocalDate.now(), desc, doc,
                     s.getClient() != null ? s.getClient().getName() : null,
                     montosAnulacion(s, total, iva), null, centro);
@@ -154,6 +177,10 @@ public class SaleVoidService {
 
         promotionUsage.deleteByCompanyIdAndSaleId(companyId, s.getId());
         fel.anularDeVenta(s, razon);
+        if (nota != null) {
+            nota.setStatus("cancelled");   // para que Devoluciones la muestre anulada
+            notes.update(nota);
+        }
 
         s.setStatus("cancelled");
         s.setVoidedAt(Instant.now());

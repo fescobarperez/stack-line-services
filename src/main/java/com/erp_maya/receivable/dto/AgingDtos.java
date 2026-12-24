@@ -12,10 +12,10 @@ public final class AgingDtos {
 
     private AgingDtos() {}
 
-    /** Documento por cobrar (una venta a crédito) con su saldo y antigüedad. */
+    /** Documento por cobrar (una venta a crédito) con su saldo y antigüedad. `credited`: lo que bajaron sus notas de crédito. */
     @Serdeable
     public record InvoiceRow(Long saleId, String docNumber, Long clientId, String clientName,
-                             LocalDate saleDate, LocalDate dueDate, BigDecimal amount, BigDecimal paid,
+                             LocalDate saleDate, LocalDate dueDate, BigDecimal amount, BigDecimal credited, BigDecimal paid,
                              BigDecimal outstanding, long daysOverdue, String bucket) {}
 
     @Serdeable
@@ -23,7 +23,8 @@ public final class AgingDtos {
 
     @Serdeable
     /**
-     * `unapplied` son los abonos a cuenta del cliente, sin documento asignado.
+     * `unapplied` es lo que el cliente tiene a favor: abonos a cuenta, lo pagado de
+     * más y notas de crédito que pasan de lo que debía.
      * `total` ya los descuenta, para que cuadre con v_client_balance; los
      * buckets no, porque un anticipo no tiene antigüedad que mostrar.
      */
@@ -33,7 +34,7 @@ public final class AgingDtos {
     @Serdeable
     /**
      * `totalReceivable` es la suma de documentos abiertos; `unapplied`, los
-     * abonos a cuenta; `netReceivable`, la diferencia — que es lo que de verdad
+     * saldos a favor de los clientes; `netReceivable`, la diferencia — que es lo que de verdad
      * se debe y lo que coincide con la suma de v_client_balance.
      */
     public record Aging(BigDecimal totalReceivable, BigDecimal unapplied, BigDecimal netReceivable,

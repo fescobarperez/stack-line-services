@@ -1,6 +1,10 @@
 package com.erp_maya.pos.service;
 
 import com.erp_maya.pos.dto.SaleDtos;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
@@ -27,7 +31,7 @@ class SaleTicketServiceTest {
                 List.of(new SaleDtos.TicketLine("Pérgola & deck", new BigDecimal("2.000"), "m2",
                         new BigDecimal("560"), new BigDecimal("20"), new BigDecimal("1100"), "manual")),
                 new BigDecimal("1120"), new BigDecimal("20"), new BigDecimal("982.14"), new BigDecimal("117.86"),
-                new BigDecimal("12"), new BigDecimal("1100"), metodo, false, fel, "paid", null, null, pagos);
+                new BigDecimal("12"), new BigDecimal("1100"), metodo, false, fel, "paid", null, null, pagos, null, null);
     }
 
     @Test
@@ -94,11 +98,61 @@ class SaleTicketServiceTest {
                 t.legalName(), t.companyNit(), t.companyAddress(), t.companyPhone(), t.companyEmail(), t.branchName(),
                 t.cashier(), t.clientName(), t.clientNit(), t.clientEmail(), t.lines(), t.subtotal(), t.discountTotal(),
                 t.taxableBase(), t.tax(), t.taxRate(), t.total(), t.paymentMethod(), t.credit(), t.fel(),
-                "cancelled", Instant.now(), "Error en el precio", t.payments());
+                "cancelled", Instant.now(), "Error en el precio", t.payments(), null, null);
         String html = SaleTicketService.xhtml(anulada);
         assertTrue(html.contains("*** ANULADA ***"));
         assertTrue(html.contains("Motivo: Error en el precio"));
         assertFalse(SaleTicketService.xhtml(t).contains("ANULADA"));
+    }
+
+    @Test
+    void unaNotaDeCreditoDiceQueFacturaModificaYNoDaLasGracias() throws Exception {
+        SaleDtos.Ticket t = ticket(null, "NCR-000004");
+        SaleDtos.Ticket nota = new SaleDtos.Ticket(t.saleId(), "NCRE", t.docNumber(), t.saleDate(), t.companyName(),
+                t.legalName(), t.companyNit(), t.companyAddress(), t.companyPhone(), t.companyEmail(), t.branchName(),
+                t.cashier(), t.clientName(), t.clientNit(), t.clientEmail(), t.lines(), t.subtotal(), t.discountTotal(),
+                t.taxableBase(), t.tax(), t.taxRate(), t.total(), "credito", true, t.fel(),
+                "paid", null, null, t.payments(), "FAC-000044", "Llegó golpeada & rayada");
+        String html = SaleTicketService.xhtml(nota);
+        assertTrue(html.contains("NOTA DE CRÉDITO"));
+        assertTrue(html.contains("Modifica") && html.contains("FAC-000044"));
+        assertTrue(html.contains("Llegó golpeada &amp; rayada"));
+        assertTrue(html.contains("Devuelto en") && html.contains("SU CUENTA"));
+        assertFalse(html.contains("GRACIAS"));
+        assertTrue(html.contains("ventas@maderaviva.gt"));
+        assertTrue(SaleTicketService.altoMm(nota) > SaleTicketService.altoMm(t));
+        byte[] pdf = new SaleTicketService(null, null, null, null, null, null).pdf(nota);
+        assertEquals("%PDF", new String(pdf, 0, 4, StandardCharsets.US_ASCII));
+
+        String venta = SaleTicketService.xhtml(t);
+        assertTrue(venta.contains("GRACIAS POR SU COMPRA") && !venta.contains("Modifica"));
+    }
+
+    @Test
+    void unNombreLargoNoSacaDelPapelElNumeroNiElNit() throws Exception {
+        SaleDtos.Ticket t = ticket(null, "NCR-000008");
+        SaleDtos.Ticket nota = new SaleDtos.Ticket(t.saleId(), "NCRE", t.docNumber(), t.saleDate(), t.companyName(),
+                t.legalName(), t.companyNit(), t.companyAddress(), t.companyPhone(), t.companyEmail(), t.branchName(),
+                t.cashier(), "Distribuidora de Materiales y Acabados Las Flores de Occidente, Sociedad Anónima", "7654321-0",
+                t.clientEmail(), t.lines(), t.subtotal(), t.discountTotal(), t.taxableBase(), t.tax(), t.taxRate(), t.total(),
+                "credito", true, t.fel(), "paid", null, null, t.payments(), "FAC-000048",
+                "El cliente devolvió la mitad del pedido porque llegó con la madera rayada");
+        byte[] pdf = new SaleTicketService(null, null, null, null, null, null).pdf(nota);
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            assertEquals(1, doc.getNumberOfPages(), "cabe en un solo rollo");
+            float ancho = doc.getPage(0).getMediaBox().getWidth();
+            float[] borde = {0};
+            PDFTextStripper lector = new PDFTextStripper() {
+                @Override
+                protected void processTextPosition(TextPosition letra) {
+                    borde[0] = Math.max(borde[0], letra.getXDirAdj() + letra.getWidthDirAdj());
+                    super.processTextPosition(letra);
+                }
+            };
+            String texto = lector.getText(doc);
+            assertTrue(borde[0] <= ancho, "la última letra llega a " + borde[0] + " y el papel mide " + ancho);
+            assertTrue(texto.contains("NCR-000008") && texto.contains("7654321-0") && texto.contains("FAC-000048"), texto);
+        }
     }
 
     private static SaleDtos.TicketPayment pago(String metodo, String monto, String ref) {
@@ -133,7 +187,7 @@ class SaleTicketServiceTest {
                 base.clientEmail(), List.of(new SaleDtos.TicketLine("Consulta", BigDecimal.ONE, null,
                         new BigDecimal("250"), new BigDecimal("50"), new BigDecimal("200"), "anticipo")),
                 base.subtotal(), base.discountTotal(), base.taxableBase(), base.tax(), base.taxRate(), base.total(),
-                base.paymentMethod(), false, null, "paid", null, null, List.of());
+                base.paymentMethod(), false, null, "paid", null, null, List.of(), null, null);
         String html = SaleTicketService.xhtml(t);
         assertTrue(html.contains("1 u x Q 250.00 · anticipo Q 50.00"));
         assertFalse(html.contains("desc. Q 50.00"));

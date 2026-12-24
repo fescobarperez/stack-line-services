@@ -50,9 +50,6 @@ public class BudgetLine {
     @Column(name = "budgeted_amount")
     private BigDecimal budgetedAmount = BigDecimal.ZERO;
 
-    @Column(name = "actual_amount")
-    private BigDecimal actualAmount = BigDecimal.ZERO;
-
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
 
@@ -82,7 +79,4 @@ public class BudgetLine {
 
     public BigDecimal getBudgetedAmount() { return budgetedAmount; }
     public void setBudgetedAmount(BigDecimal budgetedAmount) { this.budgetedAmount = budgetedAmount; }
-
-    public BigDecimal getActualAmount() { return actualAmount; }
-    public void setActualAmount(BigDecimal actualAmount) { this.actualAmount = actualAmount; }
 }

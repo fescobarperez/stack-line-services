@@ -1,6 +1,7 @@
 package com.erp_maya.bank.service;
 
 import com.erp_maya.accounting.repository.AccountRepository;
+import com.erp_maya.accounting.service.AccountStatusRules;
 import com.erp_maya.bank.domain.BankAccount;
 import com.erp_maya.bank.domain.BankMovement;
 import com.erp_maya.bank.domain.BankReconciliation;
@@ -132,6 +133,10 @@ public class BankService {
         a.setOpenedDate(req.openedDate());
         a.setGlAccount(req.glAccountId() == null ? null
                 : glAccounts.findByIdAndCompanyId(req.glAccountId(), tenant.getCompanyId()).orElse(null));
+        // Un banco activo contabiliza sus cobros en esa cuenta.
+        if (a.getGlAccount() != null && !"inactive".equalsIgnoreCase(a.getStatus())) {
+            AccountStatusRules.exigirHabilitada(a.getGlAccount());
+        }
     }
 
     private BankAccount find(Long id) {

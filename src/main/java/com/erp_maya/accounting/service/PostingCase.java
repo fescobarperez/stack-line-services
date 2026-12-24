@@ -53,6 +53,25 @@ public enum PostingCase {
             null,
             ejemplo("total", "112.00", "base", "100.00", "iva", "12.00")),
 
+    /**
+     * Nota de crédito (Devoluciones). La venta original sigue vigente y esta la
+     * reduce; por defecto baja el mismo ingreso que la venta, pero se configura
+     * (p. ej. a «Devoluciones y rebajas sobre ventas»). Al anular la nota se
+     * usa la misma plantilla con los montos en negativo.
+     */
+    POS_NOTA_CREDITO_CONTADO("pos.nota_credito.contado", "Nota de crédito con devolución de dinero", "Ventas",
+            List.of(new Amount("total", "Total"), new Amount("base", "Base sin IVA"), new Amount("iva", "IVA"),
+                    new Amount("efectivo", "En efectivo"), new Amount("tarjeta", "Con tarjeta"),
+                    new Amount("transferencia", "Por transferencia"), new Amount("cheque", "Con cheque")),
+            null,
+            ejemplo("total", "112.00", "base", "100.00", "iva", "12.00",
+                    "efectivo", "40.00", "tarjeta", "30.00", "transferencia", "22.00", "cheque", "20.00")),
+
+    POS_NOTA_CREDITO_CREDITO("pos.nota_credito.credito", "Nota de crédito a la cuenta del cliente", "Ventas",
+            List.of(new Amount("total", "Total"), new Amount("base", "Base sin IVA"), new Amount("iva", "IVA")),
+            null,
+            ejemplo("total", "112.00", "base", "100.00", "iva", "12.00")),
+
     CXC_COBRO("cxc.cobro", "Cobro de cliente", "Cobros y pagos",
             List.of(new Amount("monto", "Monto cobrado")),
             "Caja o banco donde entró el dinero",

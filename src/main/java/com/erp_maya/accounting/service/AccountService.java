@@ -3,32 +3,28 @@ package com.erp_maya.accounting.service;
 import com.erp_maya.accounting.domain.Account;
 import com.erp_maya.accounting.dto.AccountDtos;
 import com.erp_maya.accounting.repository.AccountRepository;
-import com.erp_maya.accounting.repository.JournalEntryLineRepository;
-import com.erp_maya.accounting.repository.JournalTemplateLineRepository;
-import com.erp_maya.bank.repository.BankAccountRepository;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
+import com.erp_maya.settings.repository.CompanySettingRepository;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
 import java.util.List;
+import java.util.Locale;
 
 @Singleton
 public class AccountService {
 
     private final AccountRepository repository;
-    private final JournalEntryLineRepository lines;
-    private final JournalTemplateLineRepository templateLines;
-    private final BankAccountRepository bankAccounts;
+    private final AccountUsageService usage;
+    private final CompanySettingRepository settings;
     private final TenantContext tenant;
 
-    public AccountService(AccountRepository repository, JournalEntryLineRepository lines,
-                          JournalTemplateLineRepository templateLines, BankAccountRepository bankAccounts,
-                          TenantContext tenant) {
+    public AccountService(AccountRepository repository, AccountUsageService usage,
+                          CompanySettingRepository settings, TenantContext tenant) {
         this.repository = repository;
-        this.lines = lines;
-        this.templateLines = templateLines;
-        this.bankAccounts = bankAccounts;
+        this.usage = usage;
+        this.settings = settings;
         this.tenant = tenant;
     }
 
@@ -63,36 +59,72 @@ public class AccountService {
         if (req.parentId() != null && req.parentId().equals(a.getId())) {
             throw new IllegalStateException("Una cuenta no puede ser su propia cuenta padre.");
         }
+        // Volverla agrupadora la saca de las partidas igual que suspenderla:
+        // con la «Caja» de la plantilla de ventas, detendría el punto de venta.
+        if (Boolean.TRUE.equals(a.getAllowsEntries()) && Boolean.FALSE.equals(req.allowsEntries())) {
+            String error = usage.of(a).groupingError(a.getCode());
+            if (error != null) throw new IllegalStateException(error);
+        }
         apply(a, req);
         return toResponse(repository.update(a));
     }
 
+    /** Dónde se usa la cuenta y qué permite eso. */
+    @Transactional
+    public AccountDtos.Usage usage(Long id) {
+        AccountUsage u = usage.of(find(id));
+        return new AccountDtos.Usage(u.canDelete(), u.canSuspend(), u.uses().stream()
+                .map(x -> new AccountDtos.UsageItem(x.kind().name().toLowerCase(Locale.ROOT),
+                        x.count(), x.names(), x.blocking())).toList());
+    }
+
     /**
-     * Se borra solo una cuenta que nadie usa. Con subcuentas, movimientos o
-     * plantillas que la apuntan, borrarla rompería el árbol o el libro.
+     * Se borra solo una cuenta que nadie usa ({@link AccountUsage}): borrarla
+     * con subcuentas, movimientos o algo que la apunte rompería el árbol o el
+     * libro. Para esas está la suspensión.
      */
     @Transactional
     public void delete(Long id) {
         Account a = find(id);
-        if (repository.existsByParentId(a.getId())) {
-            throw new IllegalStateException("La cuenta " + a.getCode() + " tiene subcuentas; elimínalas primero.");
-        }
-        if (lines.existsByAccountId(a.getId())) {
-            throw new IllegalStateException("La cuenta " + a.getCode() + " tiene movimientos; no se puede eliminar.");
-        }
-        if (templateLines.existsByAccountId(a.getId())) {
-            throw new IllegalStateException("La cuenta " + a.getCode()
-                    + " se usa en plantillas de partidas; cámbiala ahí antes de eliminarla.");
-        }
-        if (bankAccounts.existsByGlAccountId(a.getId())) {
-            throw new IllegalStateException("La cuenta " + a.getCode()
-                    + " está asignada a una cuenta bancaria; quítala ahí antes de eliminarla.");
-        }
+        String error = usage.of(a).deleteError(a.getCode());
+        if (error != null) throw new IllegalStateException(error);
+        // Las claves posting.* que ya nadie lee no impiden borrarla, pero
+        // tampoco deben quedar apuntando a una cuenta que no existe.
+        usage.ajustesDe(a).forEach(settings::delete);
         repository.delete(a);
+    }
+
+    /** La saca de las partidas nuevas sin tocar su historia. */
+    @Transactional
+    public AccountDtos.Response suspend(Long id) {
+        Account a = find(id);
+        if (AccountStatusRules.suspendida(a)) return toResponse(a);
+        String error = usage.of(a).suspendError(a.getCode());
+        if (error != null) throw new IllegalStateException(error);
+        a.setActive(Boolean.FALSE);
+        return toResponse(repository.update(a));
+    }
+
+    @Transactional
+    public AccountDtos.Response enable(Long id) {
+        Account a = find(id);
+        Account padre = a.getParent();
+        if (padre != null && AccountStatusRules.suspendida(padre)) {
+            throw new IllegalStateException("La cuenta padre " + padre.getCode()
+                    + " está suspendida; habilítala primero.");
+        }
+        a.setActive(Boolean.TRUE);
+        return toResponse(repository.update(a));
     }
 
     private void apply(Account a, AccountDtos.Request req) {
         Account padre = resolveParent(req.parentId());
+        // De una suspendida no cuelga nada nuevo; la que ya colgaba se puede seguir editando.
+        boolean cambiaDePadre = padre != null && (a.getParent() == null || !padre.getId().equals(a.getParent().getId()));
+        if (cambiaDePadre && AccountStatusRules.suspendida(padre)) {
+            throw new IllegalStateException("La cuenta padre " + padre.getCode()
+                    + " está suspendida; habilítala antes de colgarle subcuentas.");
+        }
         // El árbol tiene que estar completo: nivel N cuelga de uno de nivel N − 1.
         String error = AccountTreeRules.validar(req.level(),
                 padre != null ? padre.getCode() : null, padre != null ? padre.getLevel() : null);
@@ -123,6 +155,6 @@ public class AccountService {
         Account p = a.getParent();
         return new AccountDtos.Response(a.getId(), a.getCode(), a.getName(),
                 p != null ? p.getId() : null, p != null ? p.getCode() : null,
-                a.getLevel(), a.getNormalBalance(), a.getAllowsEntries());
+                a.getLevel(), a.getNormalBalance(), a.getAllowsEntries(), a.getActive());
     }
 }

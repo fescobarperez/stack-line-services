@@ -14,6 +14,6 @@ public interface BankAccountRepository extends JpaRepository<BankAccount, Long> 
 
     Optional<BankAccount> findByIdAndCompanyId(Long id, Long companyId);
 
-    /** ¿Alguna cuenta bancaria usa esta cuenta contable? */
-    boolean existsByGlAccountId(Long glAccountId);
+    /** Las cuentas bancarias que usan esta cuenta contable. */
+    List<BankAccount> findByGlAccountId(Long glAccountId);
 }

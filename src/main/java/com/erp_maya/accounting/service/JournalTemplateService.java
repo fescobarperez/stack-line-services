@@ -192,7 +192,7 @@ public class JournalTemplateService {
         return cuentas;
     }
 
-    /** Las cuentas de la plantilla, de la empresa y de detalle. Lo que no cumpla va a `errores`. */
+    /** Las cuentas de la plantilla: de la empresa, de detalle y habilitadas. Lo que no cumpla va a `errores`. */
     private Map<Long, Account> cuentasDe(JournalTemplateDtos.TemplateRequest req, List<String> errores) {
         Long companyId = tenant.getCompanyId();
         Map<Long, Account> out = new HashMap<>();
@@ -207,6 +207,10 @@ public class JournalTemplateService {
             } else if (Boolean.FALSE.equals(cuenta.get().getAllowsEntries())) {
                 errores.add("Línea " + n + ": la cuenta " + cuenta.get().getCode()
                         + " es de agrupación; elige una cuenta de detalle.");
+            } else if (AccountStatusRules.suspendida(cuenta.get()) && !Boolean.FALSE.equals(req.active())) {
+                // En una plantilla apagada no estorba; al encenderla vuelve a revisarse.
+                errores.add("Línea " + n + ": la cuenta " + cuenta.get().getCode()
+                        + " está suspendida; habilítala o elige otra.");
             } else {
                 out.put(l.accountId(), cuenta.get());
             }

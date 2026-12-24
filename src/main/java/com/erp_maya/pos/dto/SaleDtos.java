@@ -125,7 +125,9 @@ public final class SaleDtos {
                          String paymentMethod, boolean credit, TicketFel fel,
                          String status, Instant voidedAt, String voidReason,
                          /** Las formas de pago guardadas (103); vacío si se pagó todo con paymentMethod. */
-                         List<TicketPayment> payments) {}
+                         List<TicketPayment> payments,
+                         /** El documento que modifica una nota de crédito o de débito, y por qué. */
+                         @Nullable String relatedDocNumber, @Nullable String reason) {}
 
     @Serdeable
     public record SendTicketRequest(@NotBlank @Email String to) {}

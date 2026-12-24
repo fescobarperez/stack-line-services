@@ -44,6 +44,10 @@ public class Account {
     @Column(name = "allows_entries", nullable = false)
     private Boolean allowsEntries = Boolean.TRUE;
 
+    /** false = suspendida: conserva su historia, pero no entra en partidas nuevas. */
+    @Column(nullable = false)
+    private Boolean active = Boolean.TRUE;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
@@ -75,4 +79,7 @@ public class Account {
 
     public Boolean getAllowsEntries() { return allowsEntries; }
     public void setAllowsEntries(Boolean allowsEntries) { this.allowsEntries = allowsEntries; }
+
+    public Boolean getActive() { return active; }
+    public void setActive(Boolean active) { this.active = active; }
 }

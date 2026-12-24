@@ -60,6 +60,13 @@ public class SaleItem {
     @Column(name = "concept")
     private String concept;
 
+    /** En una nota de crédito, el renglón de la venta original que se devuelve (118). */
+    @Column(name = "related_item_id")
+    private Long relatedItemId;
+
+    public Long getRelatedItemId() { return relatedItemId; }
+    public void setRelatedItemId(Long relatedItemId) { this.relatedItemId = relatedItemId; }
+
     public String getDiscountSource() { return discountSource; }
     public void setDiscountSource(String discountSource) { this.discountSource = discountSource; }
     public Long getPromotionId() { return promotionId; }

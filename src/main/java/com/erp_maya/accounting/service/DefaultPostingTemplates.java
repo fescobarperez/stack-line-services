@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * El catálogo mínimo de cuentas y las plantillas con que nace cada empresa.
  *
- * Son las mismas definiciones que siembran las migraciones 095 y 097 para las
+ * Son las mismas definiciones que siembran las migraciones 095, 097, 118 y 119 para las
  * empresas que ya existían: si cambia una, cambia la otra. Equivalen a lo que antes
  * estaba escrito en Java en cada módulo, así que una empresa nueva contabiliza
  * igual que las de siempre hasta que alguien cambie sus plantillas.
@@ -29,7 +29,8 @@ public final class DefaultPostingTemplates {
     /**
      * Los niveles de arriba de las cuentas del catálogo mínimo, para que el
      * árbol esté completo (AccountTreeRules): 1 Activo → 11 Activo corriente →
-     * 1101 Efectivo → 110101 Caja. Mismas definiciones que la migración 098.
+     * 1101 Efectivo → 110101 Caja. Mismas definiciones que las
+     * migraciones 098 y 119 (el capital).
      */
     public static final List<DefaultGroup> GROUPS = List.of(
             new DefaultGroup("1", "Activo", "debit", 1),
@@ -43,12 +44,18 @@ public final class DefaultPostingTemplates {
             new DefaultGroup("2101", "Cuentas por pagar", "credit", 3),
             new DefaultGroup("2102", "Impuestos por pagar", "credit", 3),
             new DefaultGroup("2103", "Anticipos recibidos", "credit", 3),
+            new DefaultGroup("3", "Patrimonio", "credit", 1),
+            new DefaultGroup("31", "Capital y resultados", "credit", 2),
+            new DefaultGroup("3102", "Resultados", "credit", 3),
             new DefaultGroup("4", "Ingresos", "credit", 1),
             new DefaultGroup("41", "Ingresos de operación", "credit", 2),
             new DefaultGroup("4101", "Ventas", "credit", 3),
             new DefaultGroup("5", "Costos", "debit", 1),
             new DefaultGroup("51", "Costo de ventas", "debit", 2),
             new DefaultGroup("5101", "Costo de ventas", "debit", 3));
+
+    /** El ajuste con la cuenta de capital a la que el cierre del ejercicio lleva el resultado. */
+    public static final String RESULT_ACCOUNT_KEY = "posting.retained_earnings";
 
     /** Nivel de las cuentas de detalle del catálogo mínimo. */
     public static final int DETAIL_LEVEL = 4;
@@ -76,7 +83,8 @@ public final class DefaultPostingTemplates {
             new DefaultAccount("210101", "Proveedores", "credit", "posting.payable"),
             new DefaultAccount("210201", "IVA debito fiscal", "credit", "posting.tax_payable"),
             new DefaultAccount("210301", "Anticipos de clientes", "credit", "posting.customer_advance"),
-            new DefaultAccount("510101", "Costo de ventas", "debit", "posting.cost_of_sales"));
+            new DefaultAccount("510101", "Costo de ventas", "debit", "posting.cost_of_sales"),
+            new DefaultAccount("310201", "Utilidades acumuladas", "credit", RESULT_ACCOUNT_KEY));
 
     private static final String D = TemplateEvaluator.DEBIT;
     private static final String C = TemplateEvaluator.CREDIT;
@@ -102,6 +110,17 @@ public final class DefaultPostingTemplates {
                     "Contrapartida de la venta anulada: el cliente deja de deber y se revierten el ingreso y el IVA.",
                     List.of(new DefaultLine(D, "410101", false, List.of("base"), "Anulación ingresos {ref}", true),
                             new DefaultLine(D, "210201", false, List.of("iva"), "Anulación IVA {ref}", true),
+                            new DefaultLine(C, "110201", false, List.of("total"), "{descripcion}", true))),
+            // Nota de crédito: baja el ingreso y el IVA de la venta que devuelve.
+            new DefaultTemplate(PostingCase.POS_NOTA_CREDITO_CONTADO, "Nota de crédito con devolución de dinero",
+                    "Sale el dinero que se le devuelve al cliente y bajan el ingreso y el IVA.",
+                    List.of(new DefaultLine(D, "410101", false, List.of("base"), "Devolución ingresos {ref}", true),
+                            new DefaultLine(D, "210201", false, List.of("iva"), "Devolución IVA {ref}", true),
+                            new DefaultLine(C, "110101", false, List.of("total"), "{descripcion}", true))),
+            new DefaultTemplate(PostingCase.POS_NOTA_CREDITO_CREDITO, "Nota de crédito a la cuenta del cliente",
+                    "Baja lo que debe el cliente, el ingreso y el IVA.",
+                    List.of(new DefaultLine(D, "410101", false, List.of("base"), "Devolución ingresos {ref}", true),
+                            new DefaultLine(D, "210201", false, List.of("iva"), "Devolución IVA {ref}", true),
                             new DefaultLine(C, "110201", false, List.of("total"), "{descripcion}", true))),
             new DefaultTemplate(PostingCase.CXC_COBRO, "Cobro de cliente",
                     "El dinero entra a la caja o al banco del cobro y baja lo que debe el cliente.",

@@ -20,10 +20,14 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Antigüedad de saldos (CxC aging): trata cada venta a crédito como un documento por
- * cobrar. Vencimiento = fecha de venta + términos del cliente; saldo = total − abonos.
+ * cobrar. Vencimiento = fecha de venta + términos del cliente; saldo = total −
+ * notas de crédito − abonos. Lo que pase de ahí no se pierde: queda como saldo a
+ * favor del cliente, y así el neto cuadra con v_client_balance.
  */
 @Singleton
 public class ReceivableAgingService {
@@ -59,10 +63,9 @@ public class ReceivableAgingService {
         Long companyId = tenant.getCompanyId();
         LocalDate today = LocalDate.now(ZONE);
 
-        Map<Long, BigDecimal> paidBySale = new HashMap<>();
-        for (Object[] r : payments.paidBySale(companyId)) {
-            paidBySale.put((Long) r[0], bd(r[1]));
-        }
+        List<Object[]> documentos = creditSales.creditSales(companyId);
+        Set<Long> abiertos = documentos.stream().map(r -> (Long) r[0]).collect(Collectors.toSet());
+
         // Abonos a cuenta: no bajan ningún documento en particular, pero sí el
         // saldo del cliente. Sin ellos esta pantalla contradecía a Clientes.
         Map<Long, BigDecimal> unappliedByClient = new HashMap<>();
@@ -72,6 +75,21 @@ public class ReceivableAgingService {
             Long cid = ((Number) r[0]).longValue();
             unappliedNames.put(cid, (String) r[1]);
             unappliedByClient.put(cid, bd(r[2]));
+        }
+        // Un abono a un documento que no es de crédito (o que se anuló) tampoco
+        // tiene de qué restarse: es saldo a favor.
+        Map<Long, BigDecimal> paidBySale = new HashMap<>();
+        for (Object[] r : payments.paidBySale(companyId)) {
+            if (abiertos.contains((Long) r[0])) paidBySale.merge((Long) r[0], bd(r[1]), BigDecimal::add);
+            else aFavor(unappliedByClient, unappliedNames, (Long) r[2], (String) r[3], bd(r[1]));
+        }
+        // Una nota baja el documento que modifica. La de una venta de contado
+        // que se dejó a la cuenta del cliente es saldo a favor.
+        Map<Long, BigDecimal> creditedBySale = new HashMap<>();
+        for (Object[] r : creditSales.creditNotes(companyId)) {
+            Long related = (Long) r[2];
+            if (related != null && abiertos.contains(related)) creditedBySale.merge(related, bd(r[3]), BigDecimal::add);
+            else aFavor(unappliedByClient, unappliedNames, (Long) r[0], (String) r[1], bd(r[3]));
         }
 
         List<InvoiceRow> invoices = new ArrayList<>();
@@ -85,7 +103,7 @@ public class ReceivableAgingService {
         BUCKETS.forEach(b -> { bucketCount.put(b, new int[]{0}); bucketTotal.put(b, BigDecimal.ZERO); });
         Map<Long, ClientAcc> byClient = new LinkedHashMap<>();
 
-        for (Object[] r : creditSales.creditSales(companyId)) {
+        for (Object[] r : documentos) {
             Long saleId = (Long) r[0];
             String docNumber = (String) r[1];
             Long clientId = (Long) r[2];
@@ -95,9 +113,12 @@ public class ReceivableAgingService {
             int terms = r[6] != null ? ((Number) r[6]).intValue() : 0;
 
             BigDecimal paid = paidBySale.getOrDefault(saleId, BigDecimal.ZERO);
-            BigDecimal outstanding = amount.subtract(paid);
+            BigDecimal credited = creditedBySale.getOrDefault(saleId, BigDecimal.ZERO);
+            BigDecimal outstanding = amount.subtract(credited).subtract(paid);
             if (outstanding.compareTo(EPS) <= 0) {
-                continue; // saldado
+                // Saldado. Si se pagó o se acreditó de más, la diferencia es del cliente.
+                if (outstanding.signum() < 0) aFavor(unappliedByClient, unappliedNames, clientId, clientName, outstanding.negate());
+                continue;
             }
 
             LocalDate dueDate = saleDate.plusDays(terms);
@@ -105,7 +126,7 @@ public class ReceivableAgingService {
             String bucket = bucketOf(daysOverdue);
 
             invoices.add(new InvoiceRow(saleId, docNumber, clientId, clientName, saleDate, dueDate,
-                    amount, paid, outstanding, daysOverdue, bucket));
+                    amount, credited, paid, outstanding, daysOverdue, bucket));
 
             totalReceivable = totalReceivable.add(outstanding);
             if (daysOverdue > 0) overdue = overdue.add(outstanding);
@@ -146,6 +167,13 @@ public class ReceivableAgingService {
 
         return new Aging(totalReceivable, unapplied, totalReceivable.subtract(unapplied),
                 overdue, invoices.size(), criticalCount, summary, invoices, clientRows);
+    }
+
+    private static void aFavor(Map<Long, BigDecimal> porCliente, Map<Long, String> nombres,
+                               Long clientId, String nombre, BigDecimal monto) {
+        if (clientId == null || monto.signum() == 0) return;
+        nombres.putIfAbsent(clientId, nombre);
+        porCliente.merge(clientId, monto, BigDecimal::add);
     }
 
     private static final class ClientAcc {

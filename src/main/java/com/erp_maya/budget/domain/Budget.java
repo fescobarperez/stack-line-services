@@ -7,6 +7,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.OneToMany;
+import jakarta.persistence.OrderBy;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
@@ -38,10 +39,8 @@ public class Budget {
     @Column(name = "total_budget")
     private BigDecimal totalBudget = BigDecimal.ZERO;
 
-    @Column(name = "execution_pct")
-    private BigDecimal executionPct = BigDecimal.ZERO;
-
     @OneToMany(mappedBy = "budget", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OrderBy("id")
     private List<BudgetLine> lines = new ArrayList<>();
 
     @CreationTimestamp
@@ -75,9 +74,6 @@ public class Budget {
 
     public BigDecimal getTotalBudget() { return totalBudget; }
     public void setTotalBudget(BigDecimal totalBudget) { this.totalBudget = totalBudget; }
-
-    public BigDecimal getExecutionPct() { return executionPct; }
-    public void setExecutionPct(BigDecimal executionPct) { this.executionPct = executionPct; }
 
     public List<BudgetLine> getLines() { return lines; }
     public void setLines(List<BudgetLine> lines) { this.lines = lines; }

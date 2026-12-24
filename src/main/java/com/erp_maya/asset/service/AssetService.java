@@ -2,9 +2,9 @@ package com.erp_maya.asset.service;
 
 import com.erp_maya.accounting.domain.Account;
 import com.erp_maya.accounting.domain.JournalEntry;
-import com.erp_maya.accounting.domain.JournalEntryLine;
 import com.erp_maya.accounting.repository.AccountRepository;
-import com.erp_maya.accounting.repository.JournalEntryRepository;
+import com.erp_maya.accounting.service.AccountStatusRules;
+import com.erp_maya.accounting.service.PostingService;
 import com.erp_maya.asset.domain.AssetDepreciation;
 import com.erp_maya.asset.domain.FixedAsset;
 import com.erp_maya.asset.dto.AssetDtos;
@@ -38,19 +38,19 @@ public class AssetService {
     private final AssetDepreciationRepository depreciations;
     private final BranchRepository branches;
     private final AccountRepository accounts;
-    private final JournalEntryRepository journalEntries;
+    private final PostingService posting;
     private final CompanySettingRepository settings;
     private final TenantContext tenant;
 
     public AssetService(FixedAssetRepository assets, AssetDepreciationRepository depreciations,
                         BranchRepository branches, AccountRepository accounts,
-                        JournalEntryRepository journalEntries, CompanySettingRepository settings,
+                        PostingService posting, CompanySettingRepository settings,
                         TenantContext tenant) {
         this.assets = assets;
         this.depreciations = depreciations;
         this.branches = branches;
         this.accounts = accounts;
-        this.journalEntries = journalEntries;
+        this.posting = posting;
         this.settings = settings;
         this.tenant = tenant;
     }
@@ -99,6 +99,7 @@ public class AssetService {
      * Da de baja el activo y genera automáticamente la póliza de disposición
      * usando las cuentas CONFIGURADAS (company_settings):
      *   Dr depreciación acumulada + Dr pérdida en libros = Cr costo del activo.
+     * Con el período de esa fecha cerrado, no se da de baja.
      */
     @Transactional
     public AssetDtos.Response dispose(Long id, AssetDtos.DisposeRequest req) {
@@ -117,22 +118,11 @@ public class AssetService {
             Account deprAcc = configuredAccount(KEY_DEPR_ACCOUNT, "depreciación acumulada", companyId);
             Account lossAcc = configuredAccount(KEY_LOSS_ACCOUNT, "pérdida en baja de activos", companyId);
 
-            JournalEntry entry = new JournalEntry();
-            entry.setCompanyId(companyId);
-            entry.setEntryDate(date);
-            entry.setEntryType("auto");
-            entry.setDescription("Baja de activo fijo " + a.getAssetCode() + " · " + a.getName());
-            entry.setReference(a.getAssetCode());
-            entry.setSourceType("asset_disposal");
-
-            if (accum.compareTo(BigDecimal.ZERO) > 0) entry.addLine(line(deprAcc, accum, BigDecimal.ZERO));
-            if (book.compareTo(BigDecimal.ZERO) > 0)  entry.addLine(line(lossAcc, book, BigDecimal.ZERO));
-            entry.addLine(line(assetAcc, BigDecimal.ZERO, cost));
-
-            entry.setTotalDebit(accum.add(book));
-            entry.setTotalCredit(cost);
-            entry.setStatus("posted");
-            JournalEntry saved = journalEntries.save(entry);
+            JournalEntry saved = posting.post("asset_disposal", null, date,
+                    "Baja de activo fijo " + a.getAssetCode() + " · " + a.getName(), a.getAssetCode(),
+                    List.of(line(deprAcc, accum, BigDecimal.ZERO),
+                            line(lossAcc, book, BigDecimal.ZERO),
+                            line(assetAcc, BigDecimal.ZERO, cost)));
             a.setDisposalJournalEntryId(saved.getId());
         }
 
@@ -154,15 +144,12 @@ public class AssetService {
             throw new IllegalStateException("La cuenta configurada para " + label + " no es válida.");
         }
         return accounts.findByIdAndCompanyId(accountId, companyId)
+                .map(AccountStatusRules::exigirHabilitada)
                 .orElseThrow(() -> new ResourceNotFoundException("Cuenta configurada (" + label + ") no encontrada: " + accountId));
     }
 
-    private JournalEntryLine line(Account account, BigDecimal debit, BigDecimal credit) {
-        JournalEntryLine l = new JournalEntryLine();
-        l.setAccount(account);
-        l.setDebit(debit);
-        l.setCredit(credit);
-        return l;
+    private static PostingService.Line line(Account account, BigDecimal debit, BigDecimal credit) {
+        return new PostingService.Line(null, account.getId(), debit, credit, null, null);
     }
 
     /** Registra una cuota de depreciación mensual (costo × tasa anual / 12). */

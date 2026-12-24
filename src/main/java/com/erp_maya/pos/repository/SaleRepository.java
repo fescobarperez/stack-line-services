@@ -1,6 +1,7 @@
 package com.erp_maya.pos.repository;
 
 import com.erp_maya.pos.domain.Sale;
+import io.micronaut.data.annotation.Query;
 import io.micronaut.data.annotation.Repository;
 
 import java.util.List;
@@ -19,6 +20,19 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
 
     /** Notas de crédito vigentes que apuntan a una venta. */
     boolean existsByCompanyIdAndRelatedSaleIdAndStatusNot(Long companyId, Long relatedSaleId, String status);
+
+    /** Los documentos vigentes que modifican una venta: sus notas de crédito y de débito. */
+    List<Sale> findByCompanyIdAndRelatedSaleIdAndStatusNot(Long companyId, Long relatedSaleId, String status);
+
+    /** Bloquea la venta hasta que termine la transacción: la usa quien le emite una nota de crédito. */
+    @Query(value = "SELECT id FROM sales WHERE company_id = :companyId AND id = :id FOR UPDATE", nativeQuery = true)
+    Optional<Long> lockFor(Long companyId, Long id);
+
+    /** Facturas vigentes que admiten nota de crédito, buscadas por número, cliente o NIT. */
+    @Query("SELECT s FROM Sale s LEFT JOIN FETCH s.client c WHERE s.companyId = :companyId AND s.status <> 'cancelled' "
+            + "AND s.docType NOT IN ('NCRE','NDEB','NABN','RECI') AND s.total > 0 "
+            + "AND (LOWER(s.docNumber) LIKE :q OR LOWER(c.name) LIKE :q OR LOWER(c.nit) LIKE :q) ORDER BY s.id DESC")
+    List<Sale> acreditables(Long companyId, String q, Pageable pageable);
 
     /** Ventas emitidas contra un proyecto: base del facturado. */
     java.util.List<Sale> findByCompanyIdAndProjectId(Long companyId, Long projectId);

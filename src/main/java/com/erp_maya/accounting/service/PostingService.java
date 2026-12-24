@@ -7,8 +7,8 @@ import com.erp_maya.accounting.domain.JournalEntryLine;
 import com.erp_maya.accounting.domain.JournalTemplate;
 import com.erp_maya.accounting.domain.JournalTemplateLine;
 import com.erp_maya.accounting.domain.PostingRule;
+import com.erp_maya.accounting.dto.AccountAggregate;
 import com.erp_maya.accounting.repository.AccountRepository;
-import com.erp_maya.accounting.repository.AccountingPeriodRepository;
 import com.erp_maya.accounting.repository.JournalEntryRepository;
 import com.erp_maya.accounting.repository.PostingRuleRepository;
 import com.erp_maya.common.TenantContext;
@@ -20,7 +20,6 @@ import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -43,13 +42,13 @@ public class PostingService {
 
     private final JournalEntryRepository entries;
     private final AccountRepository accounts;
-    private final AccountingPeriodRepository periods;
+    private final PeriodGuard periods;
     private final CompanySettingRepository settings;
     private final PostingRuleRepository rules;
     private final TenantContext tenant;
 
     public PostingService(JournalEntryRepository entries, AccountRepository accounts,
-                          AccountingPeriodRepository periods, CompanySettingRepository settings,
+                          PeriodGuard periods, CompanySettingRepository settings,
                           PostingRuleRepository rules, TenantContext tenant) {
         this.entries = entries;
         this.accounts = accounts;
@@ -188,24 +187,34 @@ public class PostingService {
         entry.setSourceId(sourceId);
         entry.setTemplateId(templateId);
         entry.setTemplateVersion(templateVersion);
-        entry.setPeriod(periodFor(entry.getEntryDate(), companyId));
-
-        BigDecimal debit = BigDecimal.ZERO;
-        BigDecimal credit = BigDecimal.ZERO;
+        entry.setPeriod(periods.openFor(entry.getEntryDate(), companyId));
         for (Line l : real) {
             Account acc = l.accountId() != null
                     ? accountById(l.accountId(), companyId)
                     : account(l.accountKey(), companyId);
-            JournalEntryLine jl = new JournalEntryLine();
-            jl.setCompanyId(companyId);
-            jl.setAccount(acc);
-            jl.setDebit(round(l.debit()));
-            jl.setCredit(round(l.credit()));
-            jl.setDescription(l.description());
-            jl.setCostCenterId(l.costCenterId());
-            entry.addLine(jl);
-            debit = debit.add(jl.getDebit());
-            credit = credit.add(jl.getCredit());
+            addLine(entry, acc, l.debit(), l.credit(), l.description(), l.costCenterId());
+        }
+        return save(entry);
+    }
+
+    private static void addLine(JournalEntry entry, Account account, BigDecimal debit, BigDecimal credit,
+                                String description, Long costCenterId) {
+        JournalEntryLine jl = new JournalEntryLine();
+        jl.setCompanyId(entry.getCompanyId());
+        jl.setAccount(account);
+        jl.setDebit(round(debit));
+        jl.setCredit(round(credit));
+        jl.setDescription(description);
+        jl.setCostCenterId(costCenterId);
+        entry.addLine(jl);
+    }
+
+    private JournalEntry save(JournalEntry entry) {
+        BigDecimal debit = BigDecimal.ZERO;
+        BigDecimal credit = BigDecimal.ZERO;
+        for (JournalEntryLine l : entry.getLines()) {
+            debit = debit.add(l.getDebit());
+            credit = credit.add(l.getCredit());
         }
 
         // La partida descuadrada es el error que corrompe la contabilidad en
@@ -213,13 +222,69 @@ public class PostingService {
         if (debit.compareTo(credit) != 0) {
             throw new IllegalStateException(String.format(
                     "Partida descuadrada en %s: débitos %s contra créditos %s. Diferencia %s.",
-                    sourceType, debit, credit, debit.subtract(credit)));
+                    entry.getSourceType(), debit, credit, debit.subtract(credit)));
         }
 
         entry.setTotalDebit(debit);
         entry.setTotalCredit(credit);
         entry.setStatus("posted");
         return entries.save(entry);
+    }
+
+    // ── Cierre del ejercicio ─────────────────────────────────────────────
+
+    /** El tipo de la partida que cierra el año. Los reportes de resultados no la cuentan. */
+    public static final String CLOSING = "closing";
+    private static final String CLOSING_SOURCE = "fiscal_close";
+
+    /**
+     * La partida de cierre: deja en cero cada cuenta de resultados y lleva la
+     * diferencia a la cuenta de capital elegida. Devuelve null si el año no tuvo
+     * movimiento.
+     *
+     * Una cuenta de resultados suspendida también se cierra: lo que ya no admite
+     * son movimientos nuevos, y aquí solo se liquida el saldo que tenía.
+     *
+     * @param balances los saldos por liquidar, solo de cuentas de resultados
+     */
+    @Transactional
+    public JournalEntry postClosing(AccountingPeriod period, List<AccountAggregate> balances, Long resultAccountId) {
+        Long companyId = tenant.getCompanyId();
+        int year = period.getEndDate().getYear();
+        JournalEntry entry = new JournalEntry();
+        entry.setCompanyId(companyId);
+        entry.setEntryDate(period.getEndDate());
+        entry.setEntryType(CLOSING);
+        entry.setDescription("Cierre del ejercicio " + year);
+        entry.setReference("CIERRE-" + year);
+        entry.setSourceType(CLOSING_SOURCE);
+        entry.setSourceId(period.getId());
+        entry.setPeriod(periods.openFor(period.getEndDate(), companyId));
+
+        BigDecimal result = BigDecimal.ZERO;   // crédito menos débito: positivo si se ganó
+        for (AccountAggregate a : balances) {
+            BigDecimal net = round(a.credit()).subtract(round(a.debit()));
+            if (net.signum() == 0) continue;
+            result = result.add(net);
+            Account account = accounts.findById(a.accountId()).orElseThrow();
+            addLine(entry, account, net.max(BigDecimal.ZERO), net.negate().max(BigDecimal.ZERO),
+                    "Cierre de " + a.name(), null);
+        }
+        if (entry.getLines().isEmpty()) return null;
+        if (result.signum() != 0) {
+            addLine(entry, accountById(resultAccountId, companyId),
+                    result.negate().max(BigDecimal.ZERO), result.max(BigDecimal.ZERO),
+                    "Resultado del ejercicio " + year, null);
+        }
+        return save(entry);
+    }
+
+    /** Deshace la partida de cierre de un período que se reabre, con su misma fecha. */
+    @Transactional
+    public void reverseClosing(AccountingPeriod period, String reason) {
+        entries.findByCompanyIdAndSourceTypeAndSourceId(tenant.getCompanyId(), CLOSING_SOURCE, period.getId()).stream()
+                .filter(e -> !"void".equals(e.getStatus()))
+                .forEach(e -> reverse(e, e.getEntryDate(), CLOSING, reason));
     }
 
     /**
@@ -237,36 +302,30 @@ public class PostingService {
             throw new IllegalStateException("La partida " + entryId + " ya fue reversada");
         }
 
+        return reverse(orig, LocalDate.now(), "auto", reason);
+    }
+
+    private JournalEntry reverse(JournalEntry orig, LocalDate date, String type, String reason) {
         JournalEntry rev = new JournalEntry();
-        rev.setCompanyId(companyId);
-        rev.setEntryDate(LocalDate.now());
-        rev.setEntryType("auto");
+        rev.setCompanyId(orig.getCompanyId());
+        rev.setEntryDate(date);
+        rev.setEntryType(type);
         rev.setDescription("Reversión de " + orig.getDescription()
                 + (reason != null && !reason.isBlank() ? " · " + reason : ""));
         rev.setReference(orig.getReference());
         rev.setSourceType(orig.getSourceType());
         rev.setReversesEntryId(orig.getId());
-        rev.setPeriod(periodFor(rev.getEntryDate(), companyId));
+        rev.setPeriod(periods.openFor(date, orig.getCompanyId()));
 
         // sourceId queda nulo a propósito: el índice único que impide el doble
         // asiento no debe contar la reversión como un segundo registro.
-        for (JournalEntryLine l : orig.getLines()) {
-            JournalEntryLine jl = new JournalEntryLine();
-            jl.setCompanyId(companyId);
-            jl.setAccount(l.getAccount());
-            jl.setDebit(l.getCredit());   // espejo
-            jl.setCredit(l.getDebit());
-            jl.setDescription(l.getDescription());
-            jl.setCostCenterId(l.getCostCenterId());
-            rev.addLine(jl);
+        for (JournalEntryLine l : orig.getLines()) {   // espejo
+            addLine(rev, l.getAccount(), l.getCredit(), l.getDebit(), l.getDescription(), l.getCostCenterId());
         }
-        rev.setTotalDebit(orig.getTotalCredit());
-        rev.setTotalCredit(orig.getTotalDebit());
-        rev.setStatus("posted");
 
         orig.setStatus("void");
         entries.update(orig);
-        return entries.save(rev);
+        return save(rev);
     }
 
     // ── Interno ──────────────────────────────────────────────────────────
@@ -286,6 +345,7 @@ public class PostingService {
                         + "'. Revisa Contabilidad → Partidas automáticas."));
         return accounts.findById(Long.valueOf(id))
                 .filter(a -> a.getCompanyId().equals(companyId))
+                .map(AccountStatusRules::exigirHabilitada)
                 .orElseThrow(() -> new IllegalStateException(
                         "La cuenta configurada en '" + key + "' (id " + id + ") ya no existe."));
     }
@@ -294,6 +354,7 @@ public class PostingService {
      * La cuenta que el usuario eligió explícitamente en el documento. Se exige
      * que sea de detalle (allows_entries): postear contra una cuenta de
      * agrupación deja el mayor sin el desglose que la cuenta padre resume.
+     * Y que no esté suspendida.
      */
     private Account accountById(Long accountId, Long companyId) {
         Account acc = accounts.findById(accountId)
@@ -304,45 +365,7 @@ public class PostingService {
             throw new IllegalStateException(
                     "La cuenta " + acc.getCode() + " no admite partidas directas; elige una cuenta de detalle.");
         }
-        return acc;
-    }
-
-    /**
-     * El período que contiene la fecha. Si no existe, se crea el mes.
-     *
-     * Crear en vez de fallar es deliberado: bloquear una venta porque nadie
-     * abrió el mes en Contabilidad convierte una tarea administrativa en una
-     * caja registradora detenida. Un período cerrado sí bloquea — eso es una
-     * decisión explícita de alguien.
-     */
-    private AccountingPeriod periodFor(LocalDate date, Long companyId) {
-        AccountingPeriod p = periods.findByCompanyIdOrderByStartDateDesc(companyId).stream()
-                .filter(x -> !date.isBefore(x.getStartDate()) && !date.isAfter(x.getEndDate()))
-                .findFirst().orElse(null);
-
-        if (p != null) {
-            if ("closed".equalsIgnoreCase(p.getStatus())) {
-                throw new IllegalStateException("El período " + p.getName()
-                        + " está cerrado; no admite movimientos del " + date + ".");
-            }
-            return p;
-        }
-
-        YearMonth ym = YearMonth.from(date);
-        AccountingPeriod fresh = new AccountingPeriod();
-        fresh.setCompanyId(companyId);
-        fresh.setName(nombreMes(ym));
-        fresh.setStartDate(ym.atDay(1));
-        fresh.setEndDate(ym.atEndOfMonth());
-        fresh.setStatus("open");
-        return periods.save(fresh);
-    }
-
-    private static final String[] MESES = {"Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
-            "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"};
-
-    private static String nombreMes(YearMonth ym) {
-        return MESES[ym.getMonthValue() - 1] + " " + ym.getYear();
+        return AccountStatusRules.exigirHabilitada(acc);
     }
 
     private static boolean sig(BigDecimal v) {

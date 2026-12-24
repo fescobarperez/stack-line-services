@@ -29,6 +29,7 @@ import com.erp_maya.pos.repository.CashRegisterRepository;
 import com.erp_maya.pos.repository.SaleRepository;
 import com.erp_maya.security.domain.User;
 import com.erp_maya.security.repository.UserRepository;
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.Pageable;
 import jakarta.inject.Singleton;
@@ -40,6 +41,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Set;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** Ventas del POS: crea la venta con su detalle, descuenta stock y cuadra la caja. */
@@ -139,7 +141,14 @@ public class SaleService {
         if (!DOC_TYPES.contains(docType)) {
             throw new IllegalArgumentException("Tipo de documento no reconocido: " + docType);
         }
-        // Una NC/ND que no dice a qué documento modifica es inservible: SAT la
+        // Una nota de crédito hace lo contrario de una venta: por este camino
+        // sacaba otra vez la existencia y subía la caja. Se emite en un solo
+        // lugar, que toma cliente, precios e IVA de la factura.
+        if (NEGATIVE_TYPES.contains(docType)) {
+            throw new IllegalStateException("Las notas de crédito se emiten en Devoluciones (POST /api/credit-notes), "
+                    + "a partir de la factura que devuelven.");
+        }
+        // Una ND que no dice a qué documento modifica es inservible: SAT la
         // rechaza y sin la referencia tampoco se puede cuadrar contra el original.
         if (AMENDING_TYPES.contains(docType) && req.relatedSaleId() == null) {
             throw new IllegalStateException(
@@ -348,26 +357,23 @@ public class SaleService {
      * total MENOS el impuesto — no el total. Registrar el total como ingreso
      * inflaría las ventas en un 12% y pagaría ISR de más.
      *
-     * Una nota de crédito invierte los signos sola, porque se usa signedTotal.
+     * Las notas de crédito no pasan por aquí: ver CreditNoteService.
      */
     private void contabilizar(Sale sale) {
-        BigDecimal total = sale.getSignedTotal() != null ? sale.getSignedTotal() : sale.getTotal();
+        BigDecimal total = sale.getTotal();
         if (total == null || total.signum() == 0) return;
 
         BigDecimal tax = sale.getTax() != null ? sale.getTax() : BigDecimal.ZERO;
-        if (total.signum() < 0) tax = tax.negate();       // NCRE: todo al revés
         BigDecimal base = total.subtract(tax);
 
         // Al fiado el cargo es una cuenta por cobrar; de contado, dinero que
         // entró a la caja: son dos casos de uso, cada uno con su plantilla.
         Long cc = costCenterOf(sale.getProjectId());
         String ref = sale.getDocNumber();
-        String desc = ("NCRE".equals(sale.getDocType()) ? "Nota de crédito " : "Venta ") + ref;
+        String desc = "Venta " + ref;
 
         // Qué cuentas se mueven lo decide la plantilla asociada al caso de uso
         // (Contabilidad → Partidas automáticas); aquí solo se entregan los montos.
-        // La NCRE pasa los montos en negativo, como antes: la misma plantilla
-        // le invierte los signos.
         PostingCase caso = sale.isCredit() ? PostingCase.POS_VENTA_CREDITO : PostingCase.POS_VENTA_CONTADO;
         Map<String, BigDecimal> montos = new java.util.HashMap<>(Map.of("total", total, "base", base, "iva", tax));
         // De contado, también el monto por medio de pago (103): la plantilla
@@ -456,10 +462,19 @@ public class SaleService {
      * todavía no la trae de vuelta, y devolver null en el POST sería un bache
      * para el consumidor. Mismo criterio que la 045, aplicado en memoria.
      */
-    private static BigDecimal signedOf(Sale s) {
+    static BigDecimal signedOf(Sale s) {
         if (s.getSignedTotal() != null) return s.getSignedTotal();
         BigDecimal t = s.getTotal() != null ? s.getTotal() : BigDecimal.ZERO;
         return NEGATIVE_TYPES.contains(s.getDocType()) ? t.negate() : t;
+    }
+
+    /** ¿El documento resta de lo vendido? (notas de crédito y de abono) */
+    static boolean resta(Sale s) {
+        return resta(s.getDocType());
+    }
+
+    static boolean resta(@Nullable String docType) {
+        return docType != null && NEGATIVE_TYPES.contains(docType.toUpperCase(Locale.ROOT));
     }
 
     /** Paquete y no privado: SaleVoidService devuelve la venta anulada con la misma forma. */

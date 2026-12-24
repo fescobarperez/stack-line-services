@@ -81,16 +81,12 @@ class AccountTreeRulesTest {
     }
 
     /**
-     * La migración 098 crea para las empresas que ya existen los mismos grupos
-     * que Java siembra a las nuevas, y solo bajo las cuentas del catálogo mínimo.
+     * Las migraciones 098 y 119 crean para las empresas que ya existen los mismos
+     * grupos que Java siembra a las nuevas, y solo bajo las cuentas del catálogo mínimo.
      */
     @Test
-    void laMigracionCreaLosMismosGruposQueJava() throws IOException {
-        String sql;
-        try (InputStream in = getClass().getResourceAsStream("/db/changelog/changes/098_account_tree.sql")) {
-            assertNotNull(in, "no se encontró la migración 098");
-            sql = new String(in.readAllBytes(), StandardCharsets.UTF_8);
-        }
+    void lasMigracionesCreanLosMismosGruposQueJava() throws IOException {
+        String sql = migracion("098_account_tree.sql") + migracion("119_period_closing.sql");
         Pattern fila = Pattern.compile("\\('(\\d+)',\\s*'([^']+)',\\s*'(debit|credit)',\\s*(\\d)\\)");
         List<String> enSql = new ArrayList<>();
         Matcher m = fila.matcher(sql);
@@ -99,10 +95,17 @@ class AccountTreeRulesTest {
         List<String> enJava = DefaultPostingTemplates.GROUPS.stream()
                 .map(g -> String.join("|", g.code(), g.name(), g.normalBalance(), String.valueOf(g.level())))
                 .toList();
-        assertEquals(enJava, enSql);
+        assertEquals(enJava.stream().sorted().toList(), enSql.stream().sorted().toList());
 
         for (var a : DefaultPostingTemplates.ACCOUNTS) {
-            assertTrue(sql.contains("'" + a.code() + "'"), "la 098 no considera la cuenta " + a.code());
+            assertTrue(sql.contains("'" + a.code() + "'"), "ninguna migración considera la cuenta " + a.code());
+        }
+    }
+
+    private static String migracion(String archivo) throws IOException {
+        try (InputStream in = AccountTreeRulesTest.class.getResourceAsStream("/db/changelog/changes/" + archivo)) {
+            assertNotNull(in, "no se encontró la migración " + archivo);
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 }

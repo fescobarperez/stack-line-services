@@ -22,7 +22,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Nota de crédito por devolución. */
+/** Nota de crédito por devolución, anulación total o descuento posterior a la venta. */
 @Entity
 @Table(name = "credit_notes")
 public class CreditNote {
@@ -40,6 +40,15 @@ public class CreditNote {
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "sale_id")
     private Sale sale;
+
+    /**
+     * El documento NCRE que emitió la nota: ahí están su IVA, su partida y su
+     * efecto en saldos y reportes. Nulo en las notas anteriores a la 118, que
+     * no movieron nada de eso.
+     */
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "document_id")
+    private Sale document;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "client_id")
@@ -106,6 +115,9 @@ public class CreditNote {
 
     public Long getCompanyId() { return companyId; }
     public void setCompanyId(Long companyId) { this.companyId = companyId; }
+
+    public Sale getDocument() { return document; }
+    public void setDocument(Sale document) { this.document = document; }
 
     public String getDocNumber() { return docNumber; }
     public void setDocNumber(String docNumber) { this.docNumber = docNumber; }

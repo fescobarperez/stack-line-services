@@ -37,7 +37,11 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
     @Query("SELECT p.client.id, p.client.name, SUM(p.amount) FROM Payment p WHERE p.companyId = :companyId AND p.sale.id IS NULL GROUP BY p.client.id, p.client.name")
     List<Object[]> unappliedByClient(Long companyId);
 
-    /** [ saleId, SUM(amount) ] abonos agrupados por venta (para calcular el saldo por documento). */
-    @Query("SELECT p.sale.id, SUM(p.amount) FROM Payment p WHERE p.companyId = :companyId AND p.sale.id IS NOT NULL GROUP BY p.sale.id")
+    /** Lo abonado a una venta. */
+    @Query("SELECT COALESCE(SUM(p.amount), 0) FROM Payment p WHERE p.companyId = :companyId AND p.sale.id = :saleId")
+    java.math.BigDecimal paidForSale(Long companyId, Long saleId);
+
+    /** [ saleId, SUM(amount), clientId, clientName ] abonos agrupados por venta (para calcular el saldo por documento). */
+    @Query("SELECT p.sale.id, SUM(p.amount), p.client.id, p.client.name FROM Payment p WHERE p.companyId = :companyId AND p.sale.id IS NOT NULL GROUP BY p.sale.id, p.client.id, p.client.name")
     List<Object[]> paidBySale(Long companyId);
 }

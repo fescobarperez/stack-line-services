@@ -6,7 +6,6 @@ import com.erp_maya.accounting.domain.JournalEntry;
 import com.erp_maya.accounting.domain.JournalEntryLine;
 import com.erp_maya.accounting.dto.JournalEntryDtos;
 import com.erp_maya.accounting.repository.AccountRepository;
-import com.erp_maya.accounting.repository.AccountingPeriodRepository;
 import com.erp_maya.accounting.repository.JournalEntryRepository;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
@@ -22,11 +21,11 @@ public class JournalEntryService {
 
     private final JournalEntryRepository entries;
     private final AccountRepository accounts;
-    private final AccountingPeriodRepository periods;
+    private final PeriodGuard periods;
     private final TenantContext tenant;
 
     public JournalEntryService(JournalEntryRepository entries, AccountRepository accounts,
-                               AccountingPeriodRepository periods, TenantContext tenant) {
+                               PeriodGuard periods, TenantContext tenant) {
         this.entries = entries;
         this.accounts = accounts;
         this.periods = periods;
@@ -48,6 +47,10 @@ public class JournalEntryService {
     @Transactional
     public JournalEntryDtos.Response create(JournalEntryDtos.Request req) {
         Long companyId = tenant.getCompanyId();
+        if (PostingService.CLOSING.equalsIgnoreCase(req.entryType())) {
+            throw new IllegalStateException("La partida de cierre la genera el cierre del ejercicio "
+                    + "(Contabilidad → Períodos contables).");
+        }
 
         JournalEntry entry = new JournalEntry();
         entry.setCompanyId(companyId);
@@ -57,19 +60,19 @@ public class JournalEntryService {
         entry.setReference(req.reference());
         entry.setSourceType(req.sourceType());
 
-        if (req.periodId() != null) {
-            AccountingPeriod period = periods.findByIdAndCompanyId(req.periodId(), companyId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Período " + req.periodId() + " no encontrado"));
-            if ("closed".equals(period.getStatus())) {
-                throw new IllegalStateException("El período contable está cerrado; no admite nuevas pólizas.");
-            }
-            entry.setPeriod(period);
+        // El período lo decide la fecha. Si además piden uno, tiene que ser ese.
+        AccountingPeriod period = periods.openForManual(req.entryDate(), companyId);
+        if (req.periodId() != null && !req.periodId().equals(period.getId())) {
+            throw new IllegalStateException("La fecha " + PeriodGuard.DIA.format(req.entryDate()) + " es de "
+                    + period.getName() + ", no del período elegido. Cambia la fecha o el período.");
         }
+        entry.setPeriod(period);
 
         BigDecimal totalDebit = BigDecimal.ZERO;
         BigDecimal totalCredit = BigDecimal.ZERO;
         for (JournalEntryDtos.LineRequest lr : req.lines()) {
             Account account = accounts.findByIdAndCompanyId(lr.accountId(), companyId)
+                    .map(AccountStatusRules::exigirHabilitada)
                     .orElseThrow(() -> new ResourceNotFoundException("Cuenta " + lr.accountId() + " no encontrada"));
             BigDecimal debit = lr.debit() != null ? lr.debit() : BigDecimal.ZERO;
             BigDecimal credit = lr.credit() != null ? lr.credit() : BigDecimal.ZERO;

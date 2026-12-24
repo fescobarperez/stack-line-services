@@ -146,6 +146,9 @@
     <include file="changes/114_authorization_types_missing.sql" relativeToChangelogFile="true"/>
     <include file="changes/115_quote_frozen_rules.sql" relativeToChangelogFile="true"/>
     <include file="changes/116_fel_certifiers.sql" relativeToChangelogFile="true"/>
+    <include file="changes/117_account_active.sql" relativeToChangelogFile="true"/>
+    <include file="changes/118_credit_note_documents.sql" relativeToChangelogFile="true"/>
+    <include file="changes/119_period_closing.sql" relativeToChangelogFile="true"/>
 
     <!-- Catalog ingestion migrations keep their original paths because they
          may already be registered in the shared development database. -->

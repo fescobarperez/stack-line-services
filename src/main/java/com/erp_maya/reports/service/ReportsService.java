@@ -65,7 +65,8 @@ public class ReportsService {
         for (Object[] r : sales.amountsSince(companyId, from)) {
             LocalDate d = ((Instant) r[0]).atZone(ZONE).toLocalDate();
             totalByDay.merge(d, bd(r[1]), BigDecimal::add);
-            countByDay.merge(d, 1L, Long::sum);
+            // Una nota de crédito resta del total, pero no es un ticket.
+            countByDay.merge(d, bd(r[1]).signum() < 0 ? 0L : 1L, Long::sum);
         }
 
         List<TrendPoint> trend = new ArrayList<>();
@@ -77,7 +78,7 @@ public class ReportsService {
             BigDecimal total = totalByDay.getOrDefault(d, BigDecimal.ZERO);
             long tickets = countByDay.getOrDefault(d, 0L);
             trend.add(new TrendPoint(d, total, tickets));
-            if (tickets > 0) {
+            if (tickets > 0 || total.signum() != 0) {
                 // Usa la tasa vigente de la empresa. Limitación conocida: si la
                 // tasa cambió, un período anterior se desglosaría con la nueva.
                 // Lo exacto sería agrupar por sales.tax_rate, que ya se guarda.

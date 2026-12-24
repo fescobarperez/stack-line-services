@@ -222,6 +222,8 @@ public final class PermissionCatalog {
             recurso("/api/accounts", "accounting").leen(CONTABLES).leen("cxc", "cxp", "payroll", "fixedassets"),
             recurso("/api/journal-entries", "accounting").leen("ledger", "financials", "bankrec"),
             recurso("/api/accounting-periods", "accounting").leen(CONTABLES).leen("payroll", "fixedassets"),
+            // Reabrir deja cambiar cifras ya presentadas: pide más que cerrar.
+            ruta("PUT", "/api/accounting-periods/*/reopen", "accounting|eliminar"),
             recurso("/api/bank-accounts", "banks").leen("bankrec", "cxc", "cxp"),
             recurso("/api/bank-accounts/*/reconciliations", "bankrec").leen("banks"),
             recurso("/api/budgets", "presupuestos").leen("accounting"),

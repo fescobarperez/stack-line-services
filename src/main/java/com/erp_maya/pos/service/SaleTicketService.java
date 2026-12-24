@@ -120,7 +120,10 @@ public class SaleTicketService {
                 s.getStatus(), s.getVoidedAt(), s.getVoidReason(),
                 s.getPayments().stream()
                         .map(p -> new SaleDtos.TicketPayment(p.getMethod(), p.getAmount(), p.getReference()))
-                        .toList());
+                        .toList(),
+                s.getRelatedSaleId() == null ? null : sales.findByIdAndCompanyId(s.getRelatedSaleId(), companyId)
+                        .map(Sale::getDocNumber).orElse(null),
+                s.getReason());
     }
 
     /**
@@ -148,11 +151,12 @@ public class SaleTicketService {
         byte[] adjunto = pdf(t);
         String doc = nombreDocumento(t);
         String asunto = doc + " · " + t.companyName();
+        boolean nota = SaleService.resta(t.docType());
         String cuerpo = "<p>Hola" + (noVacio(t.clientName()) && !"Consumidor final".equals(t.clientName())
                 ? " " + esc(t.clientName()) : "") + ",</p>"
-                + "<p>Adjuntamos el comprobante de su compra <b>" + esc(doc) + "</b> por <b>"
+                + "<p>Adjuntamos " + (nota ? "la" : "el comprobante de su compra") + " <b>" + esc(doc) + "</b> por <b>"
                 + esc(quetzales(t.total())) + "</b>.</p>"
-                + "<p>¡Gracias por su compra!<br>" + esc(t.companyName()) + "</p>";
+                + "<p>" + (nota ? "" : "¡Gracias por su compra!<br>") + esc(t.companyName()) + "</p>";
         return mail.enviar(para.trim(), asunto, cuerpo, adjunto, archivo(t));
     }
 
@@ -177,7 +181,10 @@ public class SaleTicketService {
           .append(".c { text-align: center; } .b { font-weight: bold; } .s { font-size: 7.5pt; color: #444; }")
           .append(".h { font-size: 11pt; font-weight: bold; } .sep { border-top: 1px dashed #777; margin: 5px 0; }")
           .append("table { width: 100%; border-collapse: collapse; } td { padding: 1px 0; vertical-align: top; }")
-          .append("td.r { text-align: right; white-space: nowrap; } .tot td { font-weight: bold; font-size: 10.5pt; }")
+          .append("td.r { text-align: right; white-space: nowrap; } td.n { white-space: nowrap; padding-right: 6px; }")
+          // Los datos (cliente, motivo) parten de línea: sin eso, un nombre largo
+          // ensanchaba la tabla y el papel cortaba el número, la fecha y el NIT.
+          .append("td.d { text-align: right; word-wrap: break-word; } .tot td { font-weight: bold; font-size: 10.5pt; }")
           .append("</style></head><body>");
 
         sb.append("<div class=\"c\"><div class=\"h\">").append(esc(t.companyName())).append("</div>");
@@ -203,6 +210,11 @@ public class SaleTicketService {
         if (noVacio(t.cashier())) fila(sb, "Cajero", t.cashier());
         fila(sb, "Cliente", t.clientName());
         fila(sb, "NIT", t.clientNit());
+        // Una nota tiene que decir qué factura cambia; sin eso no sirve de comprobante.
+        if (noVacio(t.relatedDocNumber())) {
+            fila(sb, "Modifica", t.relatedDocNumber());
+            if (noVacio(t.reason())) fila(sb, "Motivo", t.reason());
+        }
         sb.append("</table><div class=\"sep\"></div><table>");
         sb.append("<tr class=\"b\"><td>DESCRIPCIÓN</td><td class=\"r\">TOTAL</td></tr>");
         for (SaleDtos.TicketLine l : t.lines()) {
@@ -228,7 +240,8 @@ public class SaleTicketService {
         sb.append("</table><div class=\"sep\"></div><table><tr class=\"tot\"><td>TOTAL</td><td class=\"r\">")
           .append(esc(quetzales(t.total()))).append("</td></tr></table>");
         sb.append("<div class=\"sep\"></div><table>");
-        fila(sb, "Pago", t.credit() ? "CRÉDITO" : (noVacio(t.paymentMethod()) ? t.paymentMethod().toUpperCase(Locale.ROOT) : "—"));
+        boolean nota = SaleService.resta(t.docType());
+        fila(sb, nota ? "Devuelto en" : "Pago", t.credit() ? (nota ? "SU CUENTA" : "CRÉDITO") : (noVacio(t.paymentMethod()) ? t.paymentMethod().toUpperCase(Locale.ROOT) : "—"));
         // Pago dividido: cada forma con su monto y su autorización o referencia.
         for (SaleDtos.TicketPayment p : desglose(t)) {
             sb.append("<tr><td class=\"s\">&#160;&#160;").append(esc(etiquetaPago(p.method())));
@@ -248,8 +261,8 @@ public class SaleTicketService {
         } else {
             sb.append("Documento sin certificación FEL");
         }
-        sb.append("</div><div class=\"sep\"></div><div class=\"c\">¡GRACIAS POR SU COMPRA!");
-        if (noVacio(t.companyEmail())) sb.append("<br/><span class=\"s\">").append(esc(t.companyEmail())).append("</span>");
+        sb.append("</div><div class=\"sep\"></div><div class=\"c\">").append(nota ? "" : "¡GRACIAS POR SU COMPRA!<br/>");
+        if (noVacio(t.companyEmail())) sb.append("<span class=\"s\">").append(esc(t.companyEmail())).append("</span>");
         sb.append("</div></body></html>");
         return sb.toString();
     }
@@ -257,7 +270,9 @@ public class SaleTicketService {
     /** Alto del rollo en mm: cabecera, pie y dos renglones por línea vendida. */
     static int altoMm(SaleDtos.Ticket t) {
         int lineas = t.lines() == null ? 0 : t.lines().size();
-        return Math.min(2000, 150 + lineas * 9 + desglose(t).size() * 5 + (t.fel() != null ? 10 : 0));
+        return Math.min(2000, 150 + lineas * 9 + desglose(t).size() * 5 + (t.fel() != null ? 10 : 0)
+                + (noVacio(t.clientName()) ? t.clientName().length() / 24 * 4 : 0)
+                + (noVacio(t.relatedDocNumber()) ? 5 + (noVacio(t.reason()) ? 5 + t.reason().length() / 8 : 0) : 0));
     }
 
     /**
@@ -294,7 +309,7 @@ public class SaleTicketService {
     }
 
     private static void fila(StringBuilder sb, String izq, String der) {
-        sb.append("<tr><td>").append(esc(izq)).append("</td><td class=\"r\">").append(esc(der)).append("</td></tr>");
+        sb.append("<tr><td class=\"n\">").append(esc(izq)).append("</td><td class=\"d\">").append(esc(der)).append("</td></tr>");
     }
 
     static String nombreTipo(String docType) {

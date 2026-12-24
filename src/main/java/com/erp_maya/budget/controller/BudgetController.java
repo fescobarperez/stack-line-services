@@ -5,8 +5,10 @@ import com.erp_maya.budget.service.BudgetService;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.annotation.Body;
 import io.micronaut.http.annotation.Controller;
+import io.micronaut.http.annotation.Delete;
 import io.micronaut.http.annotation.Get;
 import io.micronaut.http.annotation.Post;
+import io.micronaut.http.annotation.Put;
 import io.micronaut.http.annotation.Status;
 import jakarta.validation.Valid;
 
@@ -41,5 +43,17 @@ public class BudgetController {
     @Status(HttpStatus.CREATED)
     public BudgetDtos.LineResponse addLine(Long id, @Valid @Body BudgetDtos.LineRequest request) {
         return service.addLine(id, request);
+    }
+
+    /** Corrige la línea completa: lineId es cualquiera de sus meses. */
+    @Put("/{id}/lines/{lineId}")
+    public BudgetDtos.LineResponse updateLine(Long id, Long lineId, @Valid @Body BudgetDtos.LineUpdate request) {
+        return service.updateLine(id, lineId, request);
+    }
+
+    @Delete("/{id}/lines/{lineId}")
+    @Status(HttpStatus.NO_CONTENT)
+    public void deleteLine(Long id, Long lineId) {
+        service.deleteLine(id, lineId);
     }
 }

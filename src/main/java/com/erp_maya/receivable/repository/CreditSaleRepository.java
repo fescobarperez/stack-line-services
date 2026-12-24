@@ -13,7 +13,8 @@ public interface CreditSaleRepository extends JpaRepository<Sale, Long> {
 
     /**
      * [ saleId, docNumber, clientId, clientName, saleDate, total, paymentTerms ] de las ventas
-     * a crédito, ordenadas por fecha.
+     * a crédito, ordenadas por fecha. Sin las notas de crédito: no son algo que
+     * se cobre, bajan el documento que modifican.
      *
      * Antes esto se resolvía con LIKE '%cred%' sobre el método de pago: un
      * espacio de más o una tilde sacaban la venta de cuentas por cobrar. Desde
@@ -21,6 +22,12 @@ public interface CreditSaleRepository extends JpaRepository<Sale, Long> {
      */
     @Query("SELECT s.id, s.docNumber, s.client.id, s.client.name, s.saleDate, s.total, s.client.paymentTerms "
             + "FROM Sale s WHERE s.companyId = :companyId AND s.client IS NOT NULL "
-            + "AND s.credit = TRUE AND s.status <> 'cancelled' ORDER BY s.saleDate")
+            + "AND s.credit = TRUE AND s.status <> 'cancelled' AND s.docType NOT IN ('NCRE','NABN') ORDER BY s.saleDate")
     List<Object[]> creditSales(Long companyId);
+
+    /** [ clientId, clientName, relatedSaleId, total ] de las notas de crédito puestas a la cuenta del cliente. */
+    @Query("SELECT s.client.id, s.client.name, s.relatedSaleId, s.total "
+            + "FROM Sale s WHERE s.companyId = :companyId AND s.client IS NOT NULL "
+            + "AND s.credit = TRUE AND s.status <> 'cancelled' AND s.docType IN ('NCRE','NABN')")
+    List<Object[]> creditNotes(Long companyId);
 }

@@ -170,11 +170,11 @@ class TemplateEvaluatorTest {
      */
     @Test
     void laMigracionSiembraLoMismoQueJava() throws IOException {
-        // Las plantillas por defecto se siembran en 095 (venta, cobro, proyecto), 097 (anulación)
-        // y 101 (consumo de insumos en la cita).
+        // Las plantillas por defecto se siembran en 095 (venta, cobro, proyecto), 097 (anulación),
+        // 101 (consumo de insumos en la cita) y 118 (nota de crédito).
         StringBuilder todo = new StringBuilder();
         for (String archivo : List.of("095_journal_templates.sql", "097_void_posting_templates.sql",
-                "101_salud_supplies.sql")) {
+                "101_salud_supplies.sql", "118_credit_note_documents.sql")) {
             try (InputStream in = getClass().getResourceAsStream("/db/changelog/changes/" + archivo)) {
                 assertTrue(in != null, "no se encontró la migración " + archivo);
                 todo.append(new String(in.readAllBytes(), StandardCharsets.UTF_8)).append('\n');
@@ -184,7 +184,7 @@ class TemplateEvaluatorTest {
         Map<String, String> codigoPorClave = new HashMap<>();
         DefaultPostingTemplates.ACCOUNTS.forEach(a -> codigoPorClave.put(a.postingKey(), a.code()));
 
-        Pattern fila = Pattern.compile("\\('([a-z.]+)',\\s*(\\d+),\\s*'(debit|credit)',\\s*'(posting\\.[a-z_]+)',\\s*"
+        Pattern fila = Pattern.compile("\\('([a-z._]+)',\\s*(\\d+),\\s*'(debit|credit)',\\s*'(posting\\.[a-z_]+)',\\s*"
                 + "(TRUE|FALSE),\\s*'([a-z_,]+)',\\s*'([^']*)',\\s*(TRUE|FALSE)\\)");
         List<String> enSql = new ArrayList<>();
         Matcher m = fila.matcher(sql);

@@ -16,6 +16,9 @@ public interface AccountRepository extends JpaRepository<Account, Long> {
 
     Optional<Account> findByCompanyIdAndCode(Long companyId, String code);
 
-    /** ¿Tiene subcuentas? Una cuenta con hijas no se borra ni cambia de nivel. */
+    /** ¿Tiene subcuentas? Una cuenta con hijas no cambia de nivel. */
     boolean existsByParentId(Long parentId);
+
+    /** Las subcuentas que cuelgan directamente de esta. */
+    List<Account> findByParentIdOrderByCode(Long parentId);
 }

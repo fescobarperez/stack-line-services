@@ -1,6 +1,7 @@
 package com.erp_maya.accounting.repository;
 
 import com.erp_maya.accounting.domain.JournalEntry;
+import io.micronaut.data.annotation.Query;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.jpa.repository.JpaRepository;
 import io.micronaut.data.model.Page;
@@ -20,4 +21,12 @@ public interface JournalEntryRepository extends JpaRepository<JournalEntry, Long
 
     /** Una plantilla que ya generó partidas no se borra: se desactiva. */
     boolean existsByTemplateId(Long templateId);
+
+    /** Cuántas partidas hay en cada período de la empresa. */
+    @Query("""
+            SELECT new com.erp_maya.accounting.dto.PeriodEntryCount(e.period.id, COUNT(e))
+            FROM JournalEntry e
+            WHERE e.companyId = :companyId AND e.period IS NOT NULL
+            GROUP BY e.period.id""")
+    java.util.List<com.erp_maya.accounting.dto.PeriodEntryCount> countByPeriod(Long companyId);
 }
