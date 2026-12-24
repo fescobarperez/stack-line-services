@@ -10,9 +10,9 @@ import org.hibernate.annotations.UpdateTimestamp;
 import java.time.Instant;
 
 /**
- * Certificador FEL de una empresa. Uno a uno: la clave primaria ES el
- * company_id. La contraseña se guarda cifrada (CredentialCipher) y nunca sale
- * por la API.
+ * Certificador FEL que la consola le asignó a una empresa. Uno a uno: la clave
+ * primaria ES el company_id. La contraseña se guarda cifrada (CredentialCipher)
+ * y nunca sale por la API.
  */
 @Entity
 @Table(name = "company_fel_settings")
@@ -22,7 +22,7 @@ public class CompanyFelSettings {
     @Column(name = "company_id")
     private Long companyId;
 
-    /** simulado · digifact */
+    /** Código del certificador ({@link FelCertifier#getCode()}); «simulado» = ninguno. */
     @Column(nullable = false)
     private String provider = "simulado";
 
@@ -35,6 +35,10 @@ public class CompanyFelSettings {
     /** Cifrada con CREDENTIALS_KEY. Nunca sale por la API. */
     @Column(name = "password_enc")
     private String passwordEnc;
+
+    /** Operador de la consola que lo asignó o lo cambió. */
+    @Column(name = "updated_by")
+    private String updatedBy;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
@@ -54,6 +58,8 @@ public class CompanyFelSettings {
     public void setUsername(String username) { this.username = username; }
     public String getPasswordEnc() { return passwordEnc; }
     public void setPasswordEnc(String passwordEnc) { this.passwordEnc = passwordEnc; }
+    public String getUpdatedBy() { return updatedBy; }
+    public void setUpdatedBy(String updatedBy) { this.updatedBy = updatedBy; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

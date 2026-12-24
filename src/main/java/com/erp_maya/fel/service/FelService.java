@@ -37,6 +37,15 @@ public class FelService {
         this.tenant = tenant;
     }
 
+    /**
+     * Cómo se certifica: hoy siempre simulado, aunque la empresa tenga su certificador configurado
+     * (solo se usa para consultar NIT). Cuando {@link #certify} llame al certificador real, aquí se
+     * decide por empresa; la barra superior de maya-ui muestra lo que esto diga.
+     */
+    public String modo() {
+        return FelSettingsService.SIMULADO;
+    }
+
     @Transactional
     public Page<FelDtos.Response> list(Pageable pageable) {
         return documents.findByCompanyIdOrderByIdDesc(tenant.getCompanyId(), pageable)

@@ -1,5 +1,6 @@
 package com.erp_maya.fel.dto;
 
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.serde.annotation.Serdeable;
 
 /** Certificador FEL de la empresa y consulta de receptores. */
@@ -8,22 +9,12 @@ public final class FelSettingsDtos {
     private FelSettingsDtos() {}
 
     /**
-     * Lo que se devuelve. Sin la contraseña: `hasPassword` dice si hay una
-     * guardada. `issuerNit` es el NIT con el que se autentica ante el
-     * certificador (sale de Configuración → Empresa) y `credentialsKeyReady`
-     * avisa si el servidor puede guardar credenciales.
+     * Lo que ve la empresa. `provider`: código del certificador, o «simulado»
+     * si no tiene (y entonces sin nombre ni ambiente). Las credenciales solo se
+     * manejan en la consola.
      */
     @Serdeable
-    public record Response(String provider, String environment, String username,
-                           Boolean hasPassword, String issuerNit, Boolean credentialsKeyReady) {}
-
-    /**
-     * Lo que se envía. `password` nulo o vacío CONSERVA la guardada; para
-     * quitarla está `clearPassword`.
-     */
-    @Serdeable
-    public record Request(String provider, String environment, String username,
-                          String password, Boolean clearPassword) {}
+    public record Response(String provider, @Nullable String providerName, @Nullable String environment) {}
 
     /** Resultado de la prueba de conexión: nunca lanza, siempre informa. */
     @Serdeable

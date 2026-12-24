@@ -3,7 +3,6 @@ package com.erp_maya.fel.digifact;
 import com.erp_maya.fel.service.NitGuatemala;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.micronaut.context.annotation.Value;
 import jakarta.inject.Singleton;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,8 +27,9 @@ import java.util.stream.Collectors;
  * Cliente REST de Digifact (certificador FEL de Guatemala), según su
  * documentación V2: https://documentacion.digifact.com/gt/api
  *
- * Por ahora solo autentica y consulta NIT; la certificación sigue simulada en
- * FelService. El token JWT se guarda por credencial y se renueva cuando
+ * La dirección de cada ambiente viene en las credenciales: se registra en la
+ * consola. Por ahora solo autentica y consulta NIT; la certificación sigue
+ * simulada en FelService. El token JWT se guarda por credencial y se renueva cuando
  * Digifact responde 401 (la documentación no dice cuánto dura) o, por si
  * acaso, a las {@link #VIDA_MAXIMA_TOKEN}.
  */
@@ -40,8 +40,8 @@ public class DigifactClient {
     private static final Duration VIDA_MAXIMA_TOKEN = Duration.ofHours(8);
     private static final Duration TIEMPO_LLAMADA = Duration.ofSeconds(15);
 
-    /** Lo necesario para autenticar. `nitEmisor` es el NIT de la empresa, sin rellenar. */
-    public record Credenciales(String ambiente, String nitEmisor, String usuario, String clave) {}
+    /** Lo necesario para autenticar en el ambiente de `url`. `nitEmisor` es el NIT de la empresa, sin rellenar. */
+    public record Credenciales(String url, String nitEmisor, String usuario, String clave) {}
 
     public record Contribuyente(String nit, String nombre) {}
 
@@ -53,19 +53,9 @@ public class DigifactClient {
 
     private record Token(String valor, Instant obtenido) {}
 
-    private final String urlPruebas;
-    private final String urlProduccion;
-    private final HttpClient http;
+    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
     private final ObjectMapper json = new ObjectMapper();
     private final Map<String, Token> tokens = new ConcurrentHashMap<>();
-
-    public DigifactClient(
-            @Value("${erp.fel.digifact.test-url:https://testnucgt.digifact.com/api}") String urlPruebas,
-            @Value("${erp.fel.digifact.prod-url:https://nucgt.digifact.com/gt.com.apinuc/api}") String urlProduccion) {
-        this.urlPruebas = sinDiagonalFinal(urlPruebas);
-        this.urlProduccion = sinDiagonalFinal(urlProduccion);
-        this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-    }
 
     /** Autentica con un token nuevo y lo descarta. Lanza DigifactException si falla. */
     public void probar(Credenciales c) {
@@ -132,8 +122,7 @@ public class DigifactClient {
                 .build();
         HttpResponse<String> r = enviar(pedido);
         if (r.statusCode() == 401 || r.statusCode() == 403) {
-            throw new DigifactException("Digifact rechazó el usuario o la contraseña (HTTP " + r.statusCode() + ")."
-                    + " Revisa las credenciales en Configuración → FEL / SAT.");
+            throw new DigifactException("Digifact rechazó el usuario o la contraseña (HTTP " + r.statusCode() + ").");
         }
         if (r.statusCode() / 100 != 2) {
             throw new DigifactException("Digifact respondió HTTP " + r.statusCode() + " al autenticar" + detalle(r.body()));
@@ -178,13 +167,13 @@ public class DigifactClient {
 
     // ── HTTP ─────────────────────────────────────────────────────────────
 
-    private String base(Credenciales c) {
-        return "produccion".equals(c.ambiente()) ? urlProduccion : urlPruebas;
+    private static String base(Credenciales c) {
+        return c.url().endsWith("/") ? c.url().substring(0, c.url().length() - 1) : c.url();
     }
 
     private static String llave(Credenciales c) {
         // La clave entra con su hash: si alguien la cambia, el token viejo no se reutiliza.
-        return c.ambiente() + "|" + c.nitEmisor() + "|" + c.usuario() + "|" + c.clave().hashCode();
+        return base(c) + "|" + c.nitEmisor() + "|" + c.usuario() + "|" + c.clave().hashCode();
     }
 
     private static HttpRequest get(String url, String token) {
@@ -248,9 +237,5 @@ public class DigifactClient {
 
     private static String codificar(String valor) {
         return URLEncoder.encode(valor, StandardCharsets.UTF_8);
-    }
-
-    private static String sinDiagonalFinal(String url) {
-        return url.endsWith("/") ? url.substring(0, url.length() - 1) : url;
     }
 }

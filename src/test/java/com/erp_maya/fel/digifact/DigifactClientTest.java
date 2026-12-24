@@ -27,7 +27,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class DigifactClientTest {
 
     private HttpServer servidor;
-    private DigifactClient cliente;
+    private final DigifactClient cliente = new DigifactClient();
+    private DigifactClient.Credenciales cred;
     private final List<String> logins = new ArrayList<>();
     private final List<String> consultas = new ArrayList<>();
     private final List<String> autorizaciones = new ArrayList<>();
@@ -38,9 +39,6 @@ class DigifactClientTest {
     private volatile String respuestaConsulta =
             "{\"RESPONSE\":[{\"NIT\":\"44653948\",\"NOMBRE\":\"Empresa Ejemplo S.A.\"}]}";
 
-    private static final DigifactClient.Credenciales CRED =
-            new DigifactClient.Credenciales("pruebas", "4465394-8", "USER_TEST", "clave-secreta");
-
     @BeforeEach
     void arrancar() throws IOException {
         servidor = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -48,7 +46,8 @@ class DigifactClientTest {
         servidor.createContext("/api/Shared", this::shared);
         servidor.start();
         String base = "http://127.0.0.1:" + servidor.getAddress().getPort() + "/api";
-        cliente = new DigifactClient(base, base + "-prod-no-usar");
+        // Con diagonal al final, como la puede escribir alguien en la consola.
+        cred = new DigifactClient.Credenciales(base + "/", "4465394-8", "USER_TEST", "clave-secreta");
     }
 
     @AfterEach
@@ -58,7 +57,7 @@ class DigifactClientTest {
 
     @Test
     void autenticaConElUsuarioCompuestoYConsultaElNit() {
-        Optional<DigifactClient.Contribuyente> r = cliente.consultarNit(CRED, "44653948");
+        Optional<DigifactClient.Contribuyente> r = cliente.consultarNit(cred, "44653948");
 
         assertEquals("Empresa Ejemplo S.A.", r.orElseThrow().nombre());
         assertEquals(1, logins.size());
@@ -77,18 +76,18 @@ class DigifactClientTest {
 
     @Test
     void reutilizaElTokenEntreConsultas() {
-        cliente.consultarNit(CRED, "44653948");
-        cliente.consultarNit(CRED, "44653948");
+        cliente.consultarNit(cred, "44653948");
+        cliente.consultarNit(cred, "44653948");
         assertEquals(1, logins.size());
         assertEquals(2, consultas.size());
     }
 
     @Test
     void conTokenVencidoPideOtroYReintentaUnaVez() {
-        cliente.consultarNit(CRED, "44653948");
+        cliente.consultarNit(cred, "44653948");
         rechazarConsultas.set(1);
 
-        Optional<DigifactClient.Contribuyente> r = cliente.consultarNit(CRED, "44653948");
+        Optional<DigifactClient.Contribuyente> r = cliente.consultarNit(cred, "44653948");
 
         assertTrue(r.isPresent());
         assertEquals(2, logins.size());
@@ -98,29 +97,29 @@ class DigifactClientTest {
     @Test
     void sinFilasEsQueLaSatNoLoTiene() {
         respuestaConsulta = "{\"RESPONSE\":[]}";
-        assertTrue(cliente.consultarNit(CRED, "44653948").isEmpty());
+        assertTrue(cliente.consultarNit(cred, "44653948").isEmpty());
         respuestaConsulta = "{\"RESPONSE\":[{\"NIT\":\"44653948\",\"NOMBRE\":\"\"}]}";
-        assertTrue(cliente.consultarNit(CRED, "44653948").isEmpty());
+        assertTrue(cliente.consultarNit(cred, "44653948").isEmpty());
     }
 
     @Test
     void elNombreDeUnaPersonaPierdeLasComasSinReordenarse() {
         respuestaConsulta = "{\"RESPONSE\":[{\"NIT\":\"576937K\",\"NOMBRE\":\"PEREZ,LOPEZ,,JUAN,CARLOS\"}]}";
-        assertEquals("PEREZ LOPEZ JUAN CARLOS", cliente.consultarNit(CRED, "576937-K").orElseThrow().nombre());
+        assertEquals("PEREZ LOPEZ JUAN CARLOS", cliente.consultarNit(cred, "576937-K").orElseThrow().nombre());
     }
 
     @Test
     void credencialesMalasDicenQueRevisarlas() {
         estadoLogin = 401;
         DigifactClient.DigifactException e = assertThrows(DigifactClient.DigifactException.class,
-                () -> cliente.probar(CRED));
+                () -> cliente.probar(cred));
         assertTrue(e.getMessage().contains("usuario o la contraseña"), e.getMessage());
     }
 
     @Test
     void unUsuarioQueYaVieneCompletoSeRespeta() {
         DigifactClient.Credenciales completo = new DigifactClient.Credenciales(
-                "pruebas", "4465394-8", "GT.000044653948.USER_TEST", "clave-secreta");
+                cred.url(), "4465394-8", "GT.000044653948.USER_TEST", "clave-secreta");
         cliente.consultarNit(completo, "44653948");
         assertTrue(logins.get(0).contains("\"Username\":\"GT.000044653948.USER_TEST\""));
         assertTrue(consultas.get(0).contains("USERNAME=USER_TEST"), consultas.get(0));
@@ -130,7 +129,7 @@ class DigifactClientTest {
     void sinServidorAvisaQueNoHayConexion() {
         servidor.stop(0);
         DigifactClient.DigifactException e = assertThrows(DigifactClient.DigifactException.class,
-                () -> cliente.consultarNit(CRED, "44653948"));
+                () -> cliente.consultarNit(cred, "44653948"));
         assertTrue(e.getMessage().contains("No se pudo conectar"), e.getMessage());
     }
 

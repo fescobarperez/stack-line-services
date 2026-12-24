@@ -74,12 +74,15 @@ public class ConsultaReceptorService {
         try {
             cred = ajustes.credenciales(companyId);
         } catch (IllegalStateException e) {
-            // Contraseña ilegible o sin CREDENTIALS_KEY: hay que decirlo, no esconderlo.
-            return new FelSettingsDtos.Receptor(ERROR, nit, null, e.getMessage());
+            // Contraseña ilegible o sin CREDENTIALS_KEY. El detalle es para quien
+            // administra el certificador: lo ve al probar la conexión en la consola.
+            LOG.warn("No se pudo usar el certificador de la empresa {}: {}", companyId, e.getMessage());
+            return new FelSettingsDtos.Receptor(ERROR, nit, null,
+                    "No se pudo entrar al certificador de la empresa. Avisa a Stackline y escribe el nombre a mano.");
         }
         if (cred.isEmpty()) {
             return new FelSettingsDtos.Receptor(NO_CONFIGURADO, nit, null,
-                    "La consulta de NIT necesita un certificador configurado en Configuración → FEL / SAT.");
+                    "La consulta de NIT necesita un certificador. Lo asigna Stackline a cada empresa.");
         }
         FelSettingsService.Credenciales c = cred.get();
         if (c.nitEmisor() == null || !NitGuatemala.esValido(c.nitEmisor())) {
@@ -89,7 +92,7 @@ public class ConsultaReceptorService {
 
         try {
             Optional<DigifactClient.Contribuyente> r = digifact.consultarNit(
-                    new DigifactClient.Credenciales(c.ambiente(), c.nitEmisor(), c.usuario(), c.clave()), nit);
+                    new DigifactClient.Credenciales(c.url(), c.nitEmisor(), c.usuario(), c.clave()), nit);
             if (r.isEmpty()) {
                 return new FelSettingsDtos.Receptor(NO_ENCONTRADO, nit, null,
                         "La SAT no tiene registrado el NIT " + nit + ".");
@@ -102,22 +105,21 @@ public class ConsultaReceptorService {
         }
     }
 
-    /** Prueba las credenciales guardadas sin consultar nada. */
-    public FelSettingsDtos.TestResult probar() {
-        Long companyId = tenant.getCompanyId();
+    /** Prueba las credenciales guardadas de una empresa, sin consultar nada. La pide la consola. */
+    public FelSettingsDtos.TestResult probar(Long companyId) {
         try {
             Optional<FelSettingsService.Credenciales> cred = ajustes.credenciales(companyId);
             if (cred.isEmpty()) {
                 return new FelSettingsDtos.TestResult(false,
-                        "Elige Digifact y guarda el usuario y la contraseña antes de probar.");
+                        "Asigna el certificador con su usuario y su contraseña antes de probar.");
             }
             FelSettingsService.Credenciales c = cred.get();
             if (c.nitEmisor() == null || !NitGuatemala.esValido(c.nitEmisor())) {
                 return new FelSettingsDtos.TestResult(false,
-                        "Falta un NIT válido de la empresa en Configuración → Empresa.");
+                        "Falta un NIT válido de la empresa: se corrige en el ERP, en Configuración → Empresa.");
             }
-            digifact.probar(new DigifactClient.Credenciales(c.ambiente(), c.nitEmisor(), c.usuario(), c.clave()));
-            return new FelSettingsDtos.TestResult(true, "Conexión correcta con Digifact ("
+            digifact.probar(new DigifactClient.Credenciales(c.url(), c.nitEmisor(), c.usuario(), c.clave()));
+            return new FelSettingsDtos.TestResult(true, "Conexión correcta con " + c.certificador() + " ("
                     + (FelSettingsService.PRODUCCION.equals(c.ambiente()) ? "producción" : "pruebas") + ").");
         } catch (IllegalStateException | DigifactClient.DigifactException e) {
             return new FelSettingsDtos.TestResult(false, e.getMessage());
