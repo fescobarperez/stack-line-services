@@ -108,4 +108,8 @@ public class ProjectDtos {
                            List<QuoteRef> quotes,
                            /** Conteo de cotizaciones asociadas (barato, disponible también en la lista). */
                            Integer quoteCount) {}
+
+    /** Lo gastado contra lo contratado de un proyecto abierto. */
+    public record CostProgress(Long id, String code, String name, String currency,
+                               BigDecimal contracted, BigDecimal executed) {}
 }

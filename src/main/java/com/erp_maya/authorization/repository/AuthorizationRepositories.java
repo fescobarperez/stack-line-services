@@ -41,6 +41,10 @@ public class AuthorizationRepositories {
         List<AuthorizationRequest> findByCompanyIdAndStatusOrderByIdDesc(Long companyId, String status);
         List<AuthorizationRequest> findByCompanyIdAndRequestedByOrderByIdDesc(Long companyId, Long requestedBy);
 
+        /** Lo que pidió esa persona y se decidió hace poco, para avisarle. */
+        List<AuthorizationRequest> findByCompanyIdAndRequestedByAndResolvedAtAfterOrderByResolvedAtDesc(
+                Long companyId, Long requestedBy, java.time.Instant desde);
+
         /** Historial: lo último que se resolvió, primero. */
         Page<AuthorizationRequest> findByCompanyIdAndStatusOrderByResolvedAtDescAndIdDesc(
                 Long companyId, String status, Pageable pageable);

@@ -227,6 +227,12 @@ public class AuthorizationService {
 
     /** Rango suficiente y alcance sobre la sucursal. */
     private void requireAuthority(User approver, AuthorizationRule rule, Long branchId, Long companyId) {
+        String motivo = sinAutoridad(approver, rule, branchId, companyId);
+        if (motivo != null) throw new IllegalStateException(motivo);
+    }
+
+    /** Por qué no puede autorizarla, o null si puede. */
+    private String sinAutoridad(User approver, AuthorizationRule rule, Long branchId, Long companyId) {
         if (rule != null) {
             short needed = levels.findByIdAndCompanyId(rule.getLevelId(), companyId)
                     .map(AuthorizationLevel::getRank).orElse((short) 0);
@@ -234,12 +240,13 @@ public class AuthorizationService {
                     : levels.findByIdAndCompanyId(approver.getAuthLevelId(), companyId)
                         .map(AuthorizationLevel::getRank).orElse((short) -1);
             if (has < needed) {
-                throw new IllegalStateException("El usuario no tiene nivel suficiente para autorizar esto");
+                return "El usuario no tiene nivel suficiente para autorizar esto";
             }
         }
         if (branchId != null && !userBranches.existsByUserIdAndBranchId(approver.getId(), branchId)) {
-            throw new IllegalStateException("El usuario no tiene alcance sobre esta sucursal");
+            return "El usuario no tiene alcance sobre esta sucursal";
         }
+        return null;
     }
 
     // ── Consultas ────────────────────────────────────────────────────────
@@ -247,6 +254,29 @@ public class AuthorizationService {
     public List<AuthorizationDtos.Response> pending() {
         Long companyId = tenant.getCompanyId();
         return toResponses(companyId, requests.findByCompanyIdAndStatusOrderByIdDesc(companyId, PENDING));
+    }
+
+    /** Las pendientes que ese usuario sí puede resolver: no las suyas, y con su nivel y sus sucursales. */
+    @Transactional
+    public List<AuthorizationDtos.Response> pendientesPara(Long userId) {
+        Long companyId = tenant.getCompanyId();
+        User u = userId == null ? null : users.findByIdAndCompanyId(userId, companyId).orElse(null);
+        if (u == null || u.getAuthLevelId() == null) return List.of();
+        return toResponses(companyId, requests.findByCompanyIdAndStatusOrderByIdDesc(companyId, PENDING).stream()
+                .filter(r -> !userId.equals(r.getRequestedBy()))
+                .filter(r -> sinAutoridad(u, r.getRuleId() == null ? null
+                        : rules.findByIdAndCompanyId(r.getRuleId(), companyId).orElse(null), r.getBranchId(), companyId) == null)
+                .toList());
+    }
+
+    /** Lo que pidió ese usuario y alguien decidió desde `desde` por la bandeja (en sitio ya vio la respuesta). */
+    @Transactional
+    public List<AuthorizationDtos.Response> resueltasPara(Long userId, Instant desde) {
+        if (userId == null) return List.of();
+        Long companyId = tenant.getCompanyId();
+        return toResponses(companyId, requests
+                .findByCompanyIdAndRequestedByAndResolvedAtAfterOrderByResolvedAtDesc(companyId, userId, desde).stream()
+                .filter(r -> "tray".equals(r.getResolutionMode()) && !"cancelled".equals(r.getStatus())).toList());
     }
 
     /**

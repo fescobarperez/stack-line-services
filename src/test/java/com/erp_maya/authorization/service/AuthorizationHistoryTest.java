@@ -44,6 +44,9 @@ class AuthorizationHistoryTest {
     private Pageable pagina;
     /** La decisión que se guardó. */
     private AuthorizationStep guardado;
+    /** Lo que devuelve el repositorio para la campana. */
+    private List<AuthorizationRequest> pendientes = List.of();
+    private List<AuthorizationRequest> decididas = List.of();
 
     @Test
     void quienAutorizaVeLasDeLaEmpresaConSucursalAprobadorYMotivo() {
@@ -103,6 +106,28 @@ class AuthorizationHistoryTest {
         assertNull(guardado.getComment());
     }
 
+    @Test
+    void laCampanaSoloAvisaDeLasQueEsaPersonaPuedeResolver() {
+        AuthorizationRequest suya = solicitud(3L, 6L, 9L);
+        suya.setRequestedBy(SUPERVISOR);
+        // La 1 sí; la 2 es de otra sucursal; la 3 la pidió la misma persona.
+        pendientes = List.of(solicitud(1L, 6L, 9L), solicitud(2L, 6L, 10L), suya);
+        assertEquals(List.of(1L), servicio().pendientesPara(SUPERVISOR).stream().map(AuthorizationDtos.Response::id).toList());
+        // Sin nivel para autorizar no le avisa nada.
+        assertEquals(List.of(), servicio().pendientesPara(CAJERO));
+        assertEquals(List.of(), servicio().pendientesPara(null));
+    }
+
+    @Test
+    void aQuienPidioSoloLeAvisaLoDecididoEnLaBandeja() {
+        AuthorizationRequest enSitio = solicitud(2L, 6L, 9L), cancelada = solicitud(3L, 6L, 9L);
+        enSitio.setResolutionMode("pin");
+        cancelada.setStatus("cancelled");
+        decididas = List.of(solicitud(1L, 6L, 9L), enSitio, cancelada);
+        assertEquals(List.of(1L), servicio().resueltasPara(CAJERO, java.time.Instant.EPOCH).stream()
+                .map(AuthorizationDtos.Response::id).toList());
+    }
+
     private static AuthorizationDtos.CreateRequest enSitio(String motivo) {
         return new AuthorizationDtos.CreateRequest("pos_discount", null, new BigDecimal("85"), null,
                 new BigDecimal("17"), "{}", null, "ana@empresa.test", CLAVE, motivo);
@@ -131,6 +156,8 @@ class AuthorizationHistoryTest {
         Requests requests = falso(Requests.class, Map.of(
                 "findByCompanyIdAndStatusOrderByResolvedAtDescAndIdDesc", resueltas,
                 "findByCompanyIdAndStatusAndRequestedByOrderByResolvedAtDescAndIdDesc", resueltas,
+                "findByCompanyIdAndStatusOrderByIdDesc", a -> pendientes,
+                "findByCompanyIdAndRequestedByAndResolvedAtAfterOrderByResolvedAtDesc", a -> decididas,
                 "save", a -> { ((AuthorizationRequest) a[0]).setId(101L); return a[0]; },
                 "update", a -> a[0]), consultas);
         List<String> otras = new ArrayList<>();
@@ -142,6 +169,7 @@ class AuthorizationHistoryTest {
                         "findByCompanyIdAndCode", a -> Optional.of(tipo)), otras),
                 falso(Rules.class, Map.of(
                         "findByCompanyId", a -> List.of(regla),
+                        "findByIdAndCompanyId", a -> Optional.of(regla),
                         "findByCompanyIdAndTypeIdAndActiveTrue", a -> List.of(regla)), otras),
                 falso(Levels.class, Map.of(
                         "findByCompanyIdOrderByRankAsc", a -> List.of(nivel),
@@ -150,7 +178,8 @@ class AuthorizationHistoryTest {
                 falso(Steps.class, Map.of(
                         "findByRequestIdInOrderByIdAsc", a -> List.of(paso),
                         "save", a -> guardado = (AuthorizationStep) a[0]), otras),
-                falso(UserBranches.class, Map.of(), otras),
+                falso(UserBranches.class, Map.of(
+                        "existsByUserIdAndBranchId", a -> Long.valueOf(9L).equals(a[1])), otras),
                 falso(UserRepository.class, Map.of(
                         "findByIdAndCompanyId", a -> Optional.of(CAJERO.equals(a[0]) ? cajero : supervisor),
                         "findByCompanyIdAndEmail", a -> Optional.of(supervisor),

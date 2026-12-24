@@ -7,11 +7,15 @@ import io.micronaut.data.jpa.repository.JpaRepository;
 
 import java.util.List;
 
-/** Órdenes de compra pendientes (para notificaciones). */
+/** Órdenes de compra abiertas (para notificaciones). */
 @Repository
 public interface NotifPurchaseRepository extends JpaRepository<PurchaseOrder, Long> {
 
-    @Query("SELECT po.id, po.docNumber, po.supplier.name FROM PurchaseOrder po "
-            + "WHERE po.companyId = :companyId AND po.status = 'pending' ORDER BY po.orderDate")
-    List<Object[]> pending(Long companyId);
+    /**
+     * Id, documento, proveedor, estado y fecha. LEFT JOIN: con `po.supplier.name`
+     * a secas las órdenes sin proveedor quedaban fuera.
+     */
+    @Query("SELECT po.id, po.docNumber, s.name, po.status, po.orderDate FROM PurchaseOrder po LEFT JOIN po.supplier s "
+            + "WHERE po.companyId = :companyId AND po.status IN ('pending', 'partial') ORDER BY po.orderDate")
+    List<Object[]> abiertas(Long companyId);
 }

@@ -44,6 +44,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.function.Function;
 import java.util.Map;
 
 /**
@@ -124,6 +125,21 @@ public class ProjectService {
     public List<ProjectDtos.Response> list() {
         return projects.findByCompanyIdOrderByIdDesc(tenant.getCompanyId())
                 .stream().map(p -> toResponse(p, false)).toList();
+    }
+
+    /**
+     * Costo contra contratado de los proyectos abiertos, para avisar antes de
+     * que se pasen. Los mismos números de la pantalla; sin contratado no hay
+     * contra qué comparar y no sale. Solo lee: usa el total guardado de la
+     * cotización, porque pedir su resumen lo recalcula y lo vuelve a guardar.
+     */
+    @Transactional
+    public List<ProjectDtos.CostProgress> costProgress() {
+        return projects.findByCompanyIdOrderByIdDesc(tenant.getCompanyId()).stream()
+                .filter(p -> "open".equals(p.getStatus()))
+                .map(p -> new ProjectDtos.CostProgress(p.getId(), p.getCode(), p.getName(), p.getCurrency(),
+                        contracted(p, Quote::getTotal), realExecutedCost(p)))
+                .filter(x -> x.contracted().signum() > 0).toList();
     }
 
     @Transactional
@@ -372,6 +388,24 @@ public class ProjectService {
         return totalExecuted(p).add(approvedCharges);
     }
 
+    /**
+     * Contratado = Σ del total de las cotizaciones APROBADAS/incluidas del
+     * proyecto (la fuente de verdad es la cotización, no un campo estático).
+     * Un borrador no es contratado todavía. Cae al campo del proyecto solo
+     * si no hay ninguna cotización aprobada (compatibilidad / proyectos viejos).
+     */
+    private BigDecimal contracted(Project p, Function<Quote, BigDecimal> totalDe) {
+        BigDecimal quotesContracted = projectQuotes
+                .findByCompanyIdAndProjectId(p.getCompanyId(), p.getId()).stream()
+                .map(link -> quotes.findByIdAndCompanyId(link.getQuoteId(), p.getCompanyId()).orElse(null))
+                .filter(qq -> qq != null && approvedQuoteStatus(qq.getStatus()))
+                .map(totalDe)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return quotesContracted.signum() > 0
+                ? quotesContracted
+                : (p.getContractedAmount() != null ? p.getContractedAmount() : BigDecimal.ZERO);
+    }
+
     /** Costo incurrido: la suma de los cargos del proyecto. */
     private BigDecimal totalExecuted(Project p) {
         return costs.findByProjectIdOrderByCostDateDesc(p.getId()).stream()
@@ -466,19 +500,7 @@ public class ProjectService {
         BigDecimal collected = paid.stream().map(Payment::getAmount)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        // Contratado = Σ del total de las cotizaciones APROBADAS/incluidas del
-        // proyecto (la fuente de verdad es la cotización, no un campo estático).
-        // Un borrador no es contratado todavía. Cae al campo del proyecto solo
-        // si no hay ninguna cotización aprobada (compatibilidad / proyectos viejos).
-        BigDecimal quotesContracted = projectQuotes
-                .findByCompanyIdAndProjectId(p.getCompanyId(), p.getId()).stream()
-                .map(link -> quotes.findByIdAndCompanyId(link.getQuoteId(), p.getCompanyId()).orElse(null))
-                .filter(qq -> qq != null && approvedQuoteStatus(qq.getStatus()))
-                .map(qq -> quoteCharges.getSummary(qq.getId()).total())
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal contracted = quotesContracted.signum() > 0
-                ? quotesContracted
-                : (p.getContractedAmount() != null ? p.getContractedAmount() : BigDecimal.ZERO);
+        BigDecimal contracted = contracted(p, q -> quoteCharges.getSummary(q.getId()).total());
         BigDecimal margin = contracted.subtract(executed);
         // Proyectado: lo que quedaría si todo lo planificado se ejecuta y las
         // propuestas vivas se aprueban. Es el número que deja ver venir un
