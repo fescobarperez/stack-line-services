@@ -60,6 +60,19 @@ public class Quote {
     @Column(name = "tax_rate", nullable = false)
     private BigDecimal taxRate = new BigDecimal("12");
 
+    /**
+     * Ajustes de la empresa con los que se calculó el total, congelados como la
+     * tasa. Null = salió al cliente antes de que se guardaran (migración 115).
+     */
+    @Column(name = "rounding_step")
+    private BigDecimal roundingStep;
+
+    @Column(name = "rounding_mode")
+    private String roundingMode;
+
+    @Column(name = "profit_base")
+    private String profitBase;
+
     private BigDecimal total = BigDecimal.ZERO;
 
     /** Ganancia comercial explícita: fixed = monto, percent = % sobre costos operativos. */
@@ -194,6 +207,7 @@ public class Quote {
     public void setClientReasonCode(String clientReasonCode) { this.clientReasonCode = clientReasonCode; }
     public String getClientReasonNote() { return clientReasonNote; }
     public void setClientReasonNote(String clientReasonNote) { this.clientReasonNote = clientReasonNote; }
+    public Instant getCreatedAt() { return createdAt; }
     public Instant getClientDecidedAt() { return clientDecidedAt; }
     public void setClientDecidedAt(Instant clientDecidedAt) { this.clientDecidedAt = clientDecidedAt; }
 
@@ -232,6 +246,12 @@ public class Quote {
 
     public BigDecimal getTaxRate() { return taxRate; }
     public void setTaxRate(BigDecimal taxRate) { this.taxRate = taxRate; }
+    public BigDecimal getRoundingStep() { return roundingStep; }
+    public void setRoundingStep(BigDecimal roundingStep) { this.roundingStep = roundingStep; }
+    public String getRoundingMode() { return roundingMode; }
+    public void setRoundingMode(String roundingMode) { this.roundingMode = roundingMode; }
+    public String getProfitBase() { return profitBase; }
+    public void setProfitBase(String profitBase) { this.profitBase = profitBase; }
     public BigDecimal getTax() { return tax; }
     public void setTax(BigDecimal tax) { this.tax = tax; }
 

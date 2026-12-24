@@ -46,6 +46,10 @@ public class QuoteCharge {
     @Column(name = "computed_amount", nullable = false)
     private BigDecimal computedAmount = BigDecimal.ZERO;
 
+    /** Si contó como gasto operativo: sigue a su concepto mientras la cotización se arma y queda fijo al enviarla. */
+    @Column(name = "is_operating")
+    private Boolean operating;
+
     @Column(name = "sort_order", nullable = false)
     private Integer sortOrder = 0;
 
@@ -73,6 +77,8 @@ public class QuoteCharge {
     public void setValue(BigDecimal value) { this.value = value; }
     public BigDecimal getComputedAmount() { return computedAmount; }
     public void setComputedAmount(BigDecimal computedAmount) { this.computedAmount = computedAmount; }
+    public Boolean getOperating() { return operating; }
+    public void setOperating(Boolean operating) { this.operating = operating; }
     public Integer getSortOrder() { return sortOrder; }
     public void setSortOrder(Integer sortOrder) { this.sortOrder = sortOrder; }
     public Instant getCreatedAt() { return createdAt; }

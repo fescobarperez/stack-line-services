@@ -30,6 +30,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Gastos/cargos de la cotización y el cálculo de su total.
@@ -603,6 +604,39 @@ public class QuoteChargeService {
                 .orElse(BASE_COSTO_TOTAL);
     }
 
+    /** Ajustes de la empresa que entran en el total: el redondeo y sobre qué se calcula la ganancia. */
+    record Reglas(BigDecimal paso, String modo, String base) {}
+
+    /** Las combinaciones que ofrece Configuración › Cotizaciones. */
+    private static final List<Reglas> REGLAS_POSIBLES = Stream.of(BASE_COSTO_TOTAL, BASE_COSTO_DIRECTO)
+            .flatMap(base -> Stream.of("0", "1", "5", "10", "50", "100")
+                    .flatMap(paso -> Stream.of("down", "nearest", "up").map(modo -> new Reglas(new BigDecimal(paso), modo, base))))
+            .toList();
+
+    /**
+     * Las reglas con las que se calcula este documento, con el mismo criterio
+     * de {@link #rateFor}: mientras se arma, las de la empresa; desde que sale
+     * al cliente, las que lleva guardadas.
+     *
+     * Las que salieron antes de que se guardaran reciben las que dan los montos
+     * que ya tienen, porque las de hoy pueden no ser las de entonces.
+     */
+    private Reglas reglasPara(Quote quote, Long companyId, Function<Reglas, Totales> calcular) {
+        boolean seArma = QuoteService.esEditable(quote.getStatus());
+        if (!seArma && quote.getProfitBase() != null) {
+            return new Reglas(quote.getRoundingStep(), quote.getRoundingMode(), quote.getProfitBase());
+        }
+        Reglas vigentes = new Reglas(pasoRedondeo(companyId), modoRedondeo(companyId), baseGanancia(companyId));
+        if (seArma) return vigentes;
+        return Stream.concat(Stream.of(vigentes), REGLAS_POSIBLES.stream())
+                .filter(r -> {
+                    Totales t = calcular.apply(r);
+                    return t.total().compareTo(money(quote.getTotal())) == 0
+                            && t.profitAmount().compareTo(money(quote.getProfitAmount())) == 0;
+                })
+                .findFirst().orElse(vigentes);
+    }
+
     private QuoteChargeDtos.Summary recompute(Long quoteId, Long companyId) {
         var quote = quotes.findByIdAndCompanyId(quoteId, companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Cotización " + quoteId + " no encontrada"));
@@ -622,33 +656,41 @@ public class QuoteChargeService {
         Map<Long, ChargeCategory> catalogo = categories.findByCompanyIdOrderBySortOrderAsc(companyId)
                 .stream().collect(Collectors.toMap(ChargeCategory::getId, Function.identity()));
         // Todo cargo se valúa contra el SUBTOTAL, sea fijo o porcentual.
-        BigDecimal fixedTotal = BigDecimal.ZERO;
-        BigDecimal percentTotal = BigDecimal.ZERO;
+        BigDecimal sumaFijos = BigDecimal.ZERO;
+        BigDecimal sumaPorcentuales = BigDecimal.ZERO;
+        boolean seArma = QuoteService.esEditable(quote.getStatus());
         for (QuoteCharge c : rows) {
             BigDecimal amt = "percent".equals(c.getCalcType())
                     ? money(subtotal.multiply(money(c.getValue())).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP))
                     : money(c.getValue());
             c.setComputedAmount(amt);
-            if ("percent".equals(c.getCalcType())) percentTotal = percentTotal.add(amt);
-            else fixedTotal = fixedTotal.add(amt);
+            // Un concepto puede cambiar de operativo a no operativo después de
+            // enviada; en modo 'percent' eso movería el total.
+            if (seArma || c.getOperating() == null) c.setOperating(esOperativo(c, catalogo));
+            if ("percent".equals(c.getCalcType())) sumaPorcentuales = sumaPorcentuales.add(amt);
+            else sumaFijos = sumaFijos.add(amt);
         }
         rows.forEach(charges::update);
+        BigDecimal fixedTotal = sumaFijos;
+        BigDecimal percentTotal = sumaPorcentuales;
 
         // Gasto operativo: en modo 'percent' sale del porcentaje configurado y
         // los cargos operativos capturados no cuentan —serían el mismo gasto
         // dos veces—; en 'single' y 'detailed' es la suma de esas partidas.
         boolean porPorcentaje = "percent".equalsIgnoreCase(quote.getOperatingExpenseMode());
         BigDecimal capturados = rows.stream()
-                .filter(c -> esOperativo(c, catalogo))
+                .filter(c -> Boolean.TRUE.equals(c.getOperating()))
                 .map(c -> c.getComputedAmount() == null ? BigDecimal.ZERO : c.getComputedAmount())
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         String profitCalcType = "percent".equals(quote.getProfitCalcType()) ? "percent" : "fixed";
         BigDecimal profitValue = money(quote.getProfitValue());
-        String profitBaseMode = baseGanancia(companyId);
         BigDecimal taxRate = rateFor(quote);
-        Totales t = totales(subtotal, fixedTotal, percentTotal, capturados, porPorcentaje,
-                money(quote.getOperatingExpensePct()), profitCalcType, profitValue, profitBaseMode,
-                money(quote.getManualAdjustment()), taxRate, pasoRedondeo(companyId), modoRedondeo(companyId));
+        Function<Reglas, Totales> calcular = r -> totales(subtotal, fixedTotal, percentTotal, capturados, porPorcentaje,
+                money(quote.getOperatingExpensePct()), profitCalcType, profitValue, r.base(),
+                money(quote.getManualAdjustment()), taxRate, r.paso(), r.modo());
+        Reglas reglas = reglasPara(quote, companyId, calcular);
+        String profitBaseMode = reglas.base();
+        Totales t = calcular.apply(reglas);
         BigDecimal operatingExpenses = t.operatingExpenses();
         BigDecimal otherCharges = t.otherCharges();
         BigDecimal subtotalCost = t.subtotalCost();
@@ -666,6 +708,9 @@ public class QuoteChargeService {
         quote.setProfitValue(profitValue);
         quote.setProfitAmount(profitAmount);
         quote.setTaxRate(taxRate);
+        quote.setRoundingStep(reglas.paso());
+        quote.setRoundingMode(reglas.modo());
+        quote.setProfitBase(reglas.base());
         // El subtotal persistido es la base sobre la que se calculó el IVA:
         // con ajuste, esa es la ajustada, no la previa.
         quote.setSubtotal(adjustedBase);
@@ -678,7 +723,7 @@ public class QuoteChargeService {
                     ChargeCategory cat = c.getCategoryId() == null ? null : catalogo.get(c.getCategoryId());
                     return new QuoteChargeDtos.ChargeResponse(c.getId(), c.getCategoryId(),
                             cat == null ? null : cat.getName(),
-                            cat != null && Boolean.TRUE.equals(cat.getOperating()),
+                            Boolean.TRUE.equals(c.getOperating()),
                             c.getDescription(), c.getCalcType(), c.getValue(),
                             c.getComputedAmount(), c.getSortOrder());
                 })
@@ -768,10 +813,8 @@ public class QuoteChargeService {
      * alguien y el documento no puede moverse solo.
      */
     public BigDecimal rateFor(Quote quote) {
-        // Un prospecto del asistente también se está armando.
-        if ("borrador".equalsIgnoreCase(quote.getStatus()) || "prospecto".equalsIgnoreCase(quote.getStatus())) {
-            return taxService.rate();
-        }
+        // Lo que el asistente arma con el cliente y el prospecto también se están armando.
+        if (QuoteService.esEditable(quote.getStatus())) return taxService.rate();
         return quote.getTaxRate() != null ? quote.getTaxRate() : taxService.rate();
     }
 
