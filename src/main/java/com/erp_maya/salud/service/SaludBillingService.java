@@ -447,7 +447,7 @@ public class SaludBillingService {
             throw new IllegalStateException("Para cobrar abre tu turno de caja (Operación → Caja y Cortes).");
         }
         String texto = concepto.length() > 200 ? concepto.substring(0, 200) : concepto;
-        return saleService.create(new SaleDtos.Request(null, "FACT", null, null, null, clientId, null, actor.userId(),
+        return saleService.createInterna(new SaleDtos.Request(null, "FACT", null, null, null, clientId, null, actor.userId(),
                 caja.getId(), pago, "paid", false, null, null, null,
                 List.of(new SaleDtos.ItemRequest(null, texto, BigDecimal.ONE, monto, null, null, null))));
     }

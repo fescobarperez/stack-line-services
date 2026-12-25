@@ -36,6 +36,6 @@ public class LeadController {
 
     @Patch("/{id}/status")
     public LeadDtos.Response status(Long id, @Valid @Body LeadDtos.StatusUpdate request) {
-        return leads.updateStatus(id, request.status());
+        return leads.updateStatus(id, request.status(), request.clientId());
     }
 }

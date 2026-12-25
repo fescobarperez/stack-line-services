@@ -28,8 +28,9 @@ public final class LeadDtos {
             @Nullable @Size(max = 30) String source,
             @Nullable @Size(max = 120) String sourceRef) {}
 
+    /** `clientId`: el cliente en que se convirtió, solo con «convertido». */
     @Serdeable
-    public record StatusUpdate(@NotNull String status) {}
+    public record StatusUpdate(@NotNull String status, @Nullable Long clientId) {}
 
     @Serdeable
     public record Response(
@@ -46,5 +47,7 @@ public final class LeadDtos {
             Instant createdAt,
             Instant updatedAt,
             /** true si el aviso por correo salió en esta llamada. */
-            boolean notified) {}
+            boolean notified,
+            @Nullable Long clientId,
+            @Nullable String clientName) {}
 }

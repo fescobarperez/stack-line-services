@@ -32,7 +32,6 @@ import com.erp_maya.security.service.UserService;
 import com.erp_maya.sequence.service.DocumentSequenceService;
 import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.model.Pageable;
-import io.micronaut.data.model.Sort;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
@@ -209,8 +208,8 @@ public class PatientService {
         actor.require(CLINICAL, VER);
         Patient p = find(id);
         int tam = Math.max(1, Math.min(size, MAX_PAGINA));
-        return accessRows.findByPatientIdAndCompanyId(p.getId(), p.getCompanyId(),
-                        Pageable.from(Math.max(0, page), tam, Sort.of(Sort.Order.desc("occurredAt"))))
+        return accessRows.findByPatientIdAndCompanyIdOrderByOccurredAtDescAndIdDesc(p.getId(), p.getCompanyId(),
+                        Pageable.from(Math.max(0, page), tam))
                 .getContent().stream()
                 .map(r -> new PatientDtos.AccessEntry(r.getUserId(), r.getUserName(), r.getAction(), r.getOccurredAt()))
                 .toList();
@@ -225,7 +224,7 @@ public class PatientService {
         if (req.clinical() != null) actor.require(CLINICAL, EDITAR);
         // Validar antes de crear el cliente: si algo está mal, que no quede nada a medias.
         validatePatient(req.patient(), null);
-        ClientDtos.Response client = clients.create(req.client());
+        ClientDtos.Response client = clients.createForPatient(req.client());
         Patient p = newPatient(actor, client.id(), req.patient(), req.clinical());
         return detail(actor, p);
     }
@@ -252,7 +251,7 @@ public class PatientService {
         actor.require(PATIENTS, EDITAR);
         Patient p = find(id);
         validatePatient(req.patient(), p.getId());
-        clients.update(p.getId(), req.client());
+        clients.updateForPatient(p.getId(), req.client());
         applyPatient(p, req.patient());
         patients.update(p);
         replaceGuardians(p, req.patient().guardians());

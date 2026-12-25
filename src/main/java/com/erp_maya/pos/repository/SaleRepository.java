@@ -4,6 +4,9 @@ import com.erp_maya.pos.domain.Sale;
 import io.micronaut.data.annotation.Query;
 import io.micronaut.data.annotation.Repository;
 
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 import io.micronaut.data.jpa.repository.JpaRepository;
 import io.micronaut.data.model.Page;
@@ -14,7 +17,7 @@ import java.util.Optional;
 @Repository
 public interface SaleRepository extends JpaRepository<Sale, Long> {
 
-    Page<Sale> findByCompanyIdOrderBySaleDateDesc(Long companyId, Pageable pageable);
+    Page<Sale> findByCompanyIdOrderBySaleDateDescAndIdDesc(Long companyId, Pageable pageable);
 
     Optional<Sale> findByIdAndCompanyId(Long id, Long companyId);
 
@@ -27,6 +30,25 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
     /** Bloquea la venta hasta que termine la transacción: la usa quien le emite una nota de crédito. */
     @Query(value = "SELECT id FROM sales WHERE company_id = :companyId AND id = :id FOR UPDATE", nativeQuery = true)
     Optional<Long> lockFor(Long companyId, Long id);
+
+    /** ¿El miembro ya hizo otra compra que le dio puntos desde esa fecha? (bono de la primera del mes) */
+    @Query("SELECT COUNT(s) > 0 FROM Sale s WHERE s.loyaltyAccountId = :cuenta AND s.id <> :venta "
+            + "AND s.saleDate >= :desde AND s.loyaltyPointsEarned > 0 AND s.status <> 'cancelled' "
+            + "AND s.docType NOT IN ('NCRE','NABN')")
+    boolean comproEntre(Long cuenta, Long venta, Instant desde);
+
+    default boolean comproDesde(Long cuenta, Long venta, LocalDate dia) {
+        return comproEntre(cuenta, venta, dia.atStartOfDay(ZoneId.systemDefault()).toInstant());
+    }
+
+    /** Fecha de la última compra vigente del miembro, sin contar `excepto`. */
+    @Query("SELECT MAX(s.saleDate) FROM Sale s WHERE s.loyaltyAccountId = :cuenta AND s.id <> :excepto "
+            + "AND s.status <> 'cancelled' AND s.docType NOT IN ('NCRE','NABN')")
+    Optional<Instant> momentoUltimaCompra(Long cuenta, Long excepto);
+
+    default Optional<LocalDate> ultimaCompra(Long cuenta, Long excepto) {
+        return momentoUltimaCompra(cuenta, excepto).map(i -> i.atZone(ZoneId.systemDefault()).toLocalDate());
+    }
 
     /** Facturas vigentes que admiten nota de crédito, buscadas por número, cliente o NIT. */
     @Query("SELECT s FROM Sale s LEFT JOIN FETCH s.client c WHERE s.companyId = :companyId AND s.status <> 'cancelled' "

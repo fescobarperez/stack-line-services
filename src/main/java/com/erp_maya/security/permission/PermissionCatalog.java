@@ -201,7 +201,10 @@ public final class PermissionCatalog {
                             "patients", "agenda", "salud_billing")
                     .crean("pos", "quotes", "projects", "patients"),
             recurso("/api/leads", "clients"),
-            recurso("/api/loyalty", "loyalty").leen("clients", "pos").crean("pos").editan("pos|crear"),
+            // La caja inscribe clientes; los puntos de la venta los mueve el
+            // servidor. Ajustarlos a mano o cambiar las reglas es de Fidelización.
+            recurso("/api/loyalty", "loyalty").leen("clients", "pos").crean("pos"),
+            ruta("POST", "/api/loyalty/accounts/*/movements", "loyalty|crear", "loyalty|editar"),
             recurso("/api/payments", "cxc")
                     .leen("clients", "projects", "quotes", "billing", "pos")
                     .crean("clients|editar", "projects|editar", "quotes|editar"),

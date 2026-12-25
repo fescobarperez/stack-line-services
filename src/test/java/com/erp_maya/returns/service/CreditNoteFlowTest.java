@@ -10,6 +10,7 @@ import com.erp_maya.fel.dto.FelDtos;
 import com.erp_maya.fel.service.FelService;
 import com.erp_maya.inventory.domain.StockMovement;
 import com.erp_maya.inventory.service.StockService;
+import com.erp_maya.loyalty.service.SaleLoyaltyService;
 import com.erp_maya.marketing.repository.PromotionUsageRepository;
 import com.erp_maya.company.domain.Branch;
 import com.erp_maya.partner.domain.Client;
@@ -51,6 +52,8 @@ class CreditNoteFlowTest {
 
     private static final long EMPRESA = 7L;
     private static final long CAJERO = 15L;
+    /** Ninguna de estas ventas es de un miembro: los puntos se prueban en SaleLoyaltyServiceTest. */
+    private static final SaleLoyaltyService SIN_PUNTOS = new SaleLoyaltyService(null, null, null, null, null);
 
     private record Partida(PostingCase caso, Map<String, BigDecimal> montos) {}
 
@@ -340,7 +343,7 @@ class CreditNoteFlowTest {
                 repoCajas(), repoUsuarios(), repo(ProjectRepositories.Projects.class, Map.of()), existencias,
                 new DocumentSequenceService(null, null) {
                     @Override public String next(String tipo, String serie) { return String.format("NCR-%06d", notas.size() + 1); }
-                }, contabilidad, certificador, EMPRESA_ACTUAL);
+                }, contabilidad, certificador, SIN_PUNTOS, EMPRESA_ACTUAL);
     }
 
     private SaleVoidService anulador() {
@@ -353,7 +356,7 @@ class CreditNoteFlowTest {
                     return List.of(e);
                 })), contabilidad, certificador,
                 repo(CompanySettingRepository.class, Map.of("findByCompanyIdAndSettingKey", a -> Optional.empty())),
-                repoNotas(), EMPRESA_ACTUAL);
+                repoNotas(), SIN_PUNTOS, EMPRESA_ACTUAL);
     }
 
     @SuppressWarnings("unchecked")

@@ -12,6 +12,7 @@ import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 
 public final class SaleDtos {
@@ -42,19 +43,23 @@ public final class SaleDtos {
                            * Pago dividido (103): varias formas que suman el total. Sin
                            * valor, toda la venta se pagó con `paymentMethod`, como siempre.
                            */
-                          @Nullable @Valid List<PaymentRequest> payments) {
+                          @Nullable @Valid List<PaymentRequest> payments,
+                          /** Puntos de Fidelización que el cliente canjea. Cuánto valen lo decide el servidor. */
+                          @Nullable Integer loyaltyPoints,
+                          /** La autorización para pasar el límite de crédito; `authorizationId` es la del descuento o del proyecto. */
+                          @Nullable Long creditAuthorizationId) {
 
         @Creator
         public Request {}
 
-        /** La firma de antes, sin pago dividido. */
+        /** Sin pago dividido, puntos ni autorización de crédito. */
         public Request(String docNumber, String docType, String series, Long relatedSaleId,
                        String reason, Long clientId, Long branchId, Long userId,
                        Long cashRegisterId, String paymentMethod, String status,
                        Boolean credit, BigDecimal discountTotal, Long authorizationId,
                        Long projectId, List<ItemRequest> items) {
             this(docNumber, docType, series, relatedSaleId, reason, clientId, branchId, userId, cashRegisterId,
-                    paymentMethod, status, credit, discountTotal, authorizationId, projectId, items, null);
+                    paymentMethod, status, credit, discountTotal, authorizationId, projectId, items, null, null, null);
         }
     }
 
@@ -85,7 +90,10 @@ public final class SaleDtos {
                            String status, List<ItemResponse> items,
                            Instant voidedAt, String voidReason,
                            /** Pago dividido; vacío si se pagó con una sola forma. */
-                           List<PaymentResponse> payments) {}
+                           List<PaymentResponse> payments,
+                           /** Vencimiento de una venta al crédito. */
+                           @Nullable LocalDate dueDate,
+                           int loyaltyPointsEarned, int loyaltyPointsRedeemed) {}
 
     /** Anular una venta: el motivo es obligatorio (auditoría y SAT). */
     @Serdeable
@@ -127,7 +135,16 @@ public final class SaleDtos {
                          /** Las formas de pago guardadas (103); vacío si se pagó todo con paymentMethod. */
                          List<TicketPayment> payments,
                          /** El documento que modifica una nota de crédito o de débito, y por qué. */
-                         @Nullable String relatedDocNumber, @Nullable String reason) {}
+                         @Nullable String relatedDocNumber, @Nullable String reason,
+                         /** Los puntos de la venta, si el cliente es miembro. */
+                         @Nullable TicketLoyalty loyalty) {}
+
+    /**
+     * @param discount lo rebajado por los puntos canjeados; ya va dentro de discountTotal
+     * @param balance  puntos que le quedan al cliente hoy
+     */
+    @Serdeable
+    public record TicketLoyalty(int earned, int redeemed, BigDecimal discount, int balance) {}
 
     @Serdeable
     public record SendTicketRequest(@NotBlank @Email String to) {}

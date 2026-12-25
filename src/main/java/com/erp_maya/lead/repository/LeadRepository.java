@@ -15,7 +15,7 @@ public interface LeadRepository extends JpaRepository<Lead, Long> {
 
     Optional<Lead> findByCompanyIdAndSourceRef(Long companyId, String sourceRef);
 
-    Page<Lead> findByCompanyIdOrderByCreatedAtDesc(Long companyId, Pageable pageable);
+    Page<Lead> findByCompanyIdOrderByCreatedAtDescAndIdDesc(Long companyId, Pageable pageable);
 
-    Page<Lead> findByCompanyIdAndStatusOrderByCreatedAtDesc(Long companyId, String status, Pageable pageable);
+    Page<Lead> findByCompanyIdAndStatusOrderByCreatedAtDescAndIdDesc(Long companyId, String status, Pageable pageable);
 }

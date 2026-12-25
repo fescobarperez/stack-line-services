@@ -62,6 +62,14 @@ public class AuthorizationRequest {
     @Column(name = "resolved_at")
     private Instant resolvedAt;
 
+    /** Cuándo respaldó una operación. Null mientras no se ha usado. */
+    @Column(name = "used_at")
+    private Instant usedAt;
+
+    /** En qué se usó: el número de la venta o el código del proyecto. */
+    @Column(name = "used_for")
+    private String usedFor;
+
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public Long getCompanyId() { return companyId; }
@@ -91,4 +99,8 @@ public class AuthorizationRequest {
     public Instant getCreatedAt() { return createdAt; }
     public Instant getResolvedAt() { return resolvedAt; }
     public void setResolvedAt(Instant resolvedAt) { this.resolvedAt = resolvedAt; }
+    public Instant getUsedAt() { return usedAt; }
+    public void setUsedAt(Instant usedAt) { this.usedAt = usedAt; }
+    public String getUsedFor() { return usedFor; }
+    public void setUsedFor(String usedFor) { this.usedFor = usedFor; }
 }

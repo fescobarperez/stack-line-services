@@ -14,9 +14,9 @@ import java.util.Optional;
 @Repository
 public interface QuoteRepository extends JpaRepository<Quote, Long> {
 
-    Page<Quote> findByCompanyIdOrderByQuoteDateDesc(Long companyId, Pageable pageable);
+    Page<Quote> findByCompanyIdOrderByQuoteDateDescAndIdDesc(Long companyId, Pageable pageable);
 
-    Page<Quote> findByCompanyIdAndPartyTypeOrderByQuoteDateDesc(Long companyId, String partyType, Pageable pageable);
+    Page<Quote> findByCompanyIdAndPartyTypeOrderByQuoteDateDescAndIdDesc(Long companyId, String partyType, Pageable pageable);
 
     List<Quote> findByCompanyIdAndIdIn(Long companyId, List<Long> ids);
 
@@ -36,9 +36,9 @@ public interface QuoteRepository extends JpaRepository<Quote, Long> {
     Optional<Quote> findWithItems(Long id, Long companyId);
 
     /** El listado del ERP sin las que el asistente todavía está armando ('abierta'). */
-    Page<Quote> findByCompanyIdAndStatusNotEqualOrderByQuoteDateDesc(Long companyId, String status, Pageable pageable);
+    Page<Quote> findByCompanyIdAndStatusNotEqualOrderByQuoteDateDescAndIdDesc(Long companyId, String status, Pageable pageable);
 
-    Page<Quote> findByCompanyIdAndPartyTypeAndStatusNotEqualOrderByQuoteDateDesc(
+    Page<Quote> findByCompanyIdAndPartyTypeAndStatusNotEqualOrderByQuoteDateDescAndIdDesc(
             Long companyId, String partyType, String status, Pageable pageable);
 
     /** Las cotizaciones de un cliente, para que el asistente informe en qué van. */

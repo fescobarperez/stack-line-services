@@ -9,6 +9,7 @@ import com.erp_maya.sequence.service.DocumentSequenceService;
 import com.erp_maya.settings.service.TaxService;
 import com.erp_maya.partner.domain.Client;
 import com.erp_maya.partner.repository.ClientRepository;
+import com.erp_maya.partner.service.ClientService;
 import com.erp_maya.project.domain.Project;
 import com.erp_maya.project.domain.ProjectQuote;
 import com.erp_maya.project.domain.ProjectMaterial;
@@ -105,8 +106,8 @@ public class QuoteService {
         // Las que el asistente todavía arma con el cliente no se listan: no
         // son trabajo del vendedor hasta que el cliente las termine.
         Page<Quote> page = (partyType == null || partyType.isBlank())
-                ? quotes.findByCompanyIdAndStatusNotEqualOrderByQuoteDateDesc(companyId, ESTADO_ABIERTA, pageable)
-                : quotes.findByCompanyIdAndPartyTypeAndStatusNotEqualOrderByQuoteDateDesc(
+                ? quotes.findByCompanyIdAndStatusNotEqualOrderByQuoteDateDescAndIdDesc(companyId, ESTADO_ABIERTA, pageable)
+                : quotes.findByCompanyIdAndPartyTypeAndStatusNotEqualOrderByQuoteDateDescAndIdDesc(
                         companyId, partyType, ESTADO_ABIERTA, pageable);
         return page.map(q -> {
             if ("client".equalsIgnoreCase(q.getPartyType())) quoteCharges.getSummary(q.getId());
@@ -692,8 +693,9 @@ public class QuoteService {
             if (byId.isPresent()) return byId;
         }
         String nit = req.clientNit() == null ? "" : req.clientNit().trim();
-        if (!nit.isBlank() && !"CF".equalsIgnoreCase(nit)) {
-            Optional<Client> byNit = clients.findByCompanyIdAndNit(companyId, nit);
+        String nitBuscado = ClientService.normalizarNit(nit);
+        if (nitBuscado != null) {
+            Optional<Client> byNit = clients.conNit(companyId, nitBuscado).stream().findFirst();
             if (byNit.isPresent()) return byNit;
         }
         // Sin nombre no hay cliente que crear; la cotización queda sin asociar.

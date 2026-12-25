@@ -7,17 +7,25 @@ import com.erp_maya.partner.dto.ClientDtos;
 import com.erp_maya.partner.repository.ClientRepository;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.Pageable;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @Singleton
 public class ClientService {
+
+    /** `blocked` no deja venderle: ver {@link ClientCreditPolicy}. */
+    static final Set<String> ESTADOS = Set.of("active", "inactive", ClientCreditPolicy.BLOQUEADO);
 
     private final ClientRepository repository;
     private final ClientBalanceRepository balances;
@@ -35,13 +43,13 @@ public class ClientService {
         Long companyId = tenant.getCompanyId();
         Page<Client> page;
         if (search == null || search.isBlank()) {
-            page = repository.findByCompanyId(companyId, pageable);
+            page = repository.findByCompanyIdOrderByIdAsc(companyId, pageable);
         } else {
             Patrones p = patronesBusqueda(search);
             // Antes buscaba solo por nombre: teclear el NIT en el POS nunca
             // encontraba al cliente aunque estuviera registrado.
             page = p.nit() == null
-                    ? repository.findByCompanyIdAndNameContainsIgnoreCase(companyId, search.trim(), pageable)
+                    ? repository.findByCompanyIdAndNameContainsIgnoreCaseOrderByIdAsc(companyId, search.trim(), pageable)
                     : repository.buscarPorNombreONit(companyId, p.nombre(), p.nit(), pageable);
         }
         Map<Long, BigDecimal> saldos = balanceMap(companyId);
@@ -67,9 +75,19 @@ public class ClientService {
     /** Busca por NIT. Devuelve vacío si no hay: el llamador decide si lo crea. */
     @Transactional
     public java.util.Optional<ClientDtos.Response> findByNit(String nit) {
-        if (nit == null || nit.isBlank()) return java.util.Optional.empty();
-        return repository.findByCompanyIdAndNit(tenant.getCompanyId(), nit.trim())
-                .map(this::withBalance);
+        String n = normalizarNit(nit);
+        if (n == null) return java.util.Optional.empty();
+        return repository.conNit(tenant.getCompanyId(), n).stream().findFirst().map(this::withBalance);
+    }
+
+    /**
+     * El NIT como se compara: sin guiones, espacios, puntos ni diagonales y en
+     * mayúsculas (por la K). Null si no identifica a nadie: vacío o CF.
+     */
+    public static @Nullable String normalizarNit(@Nullable String nit) {
+        if (nit == null) return null;
+        String n = nit.toUpperCase(Locale.ROOT).replaceAll("[\\s\\-./]", "");
+        return n.isEmpty() || n.equals("CF") ? null : n;
     }
 
     /** Dígitos con los que se compara un teléfono (el número local en Guatemala). */
@@ -98,6 +116,20 @@ public class ClientService {
 
     @Transactional
     public ClientDtos.Response create(ClientDtos.Request req) {
+        return crear(req, true);
+    }
+
+    /**
+     * El cliente de un paciente: puede llevar el NIT de quien paga (la madre de
+     * tres hermanos), así que aquí repetirlo no es un error.
+     */
+    @Transactional
+    public ClientDtos.Response createForPatient(ClientDtos.Request req) {
+        return crear(req, false);
+    }
+
+    private ClientDtos.Response crear(ClientDtos.Request req, boolean nitUnico) {
+        if (nitUnico) exigirNitLibre(req.nit(), null);
         Client c = new Client();
         c.setCompanyId(tenant.getCompanyId());
         apply(c, req);
@@ -106,9 +138,33 @@ public class ClientService {
 
     @Transactional
     public ClientDtos.Response update(Long id, ClientDtos.Request req) {
+        return actualizar(id, req, true);
+    }
+
+    /** Ver {@link #createForPatient}. */
+    @Transactional
+    public ClientDtos.Response updateForPatient(Long id, ClientDtos.Request req) {
+        return actualizar(id, req, false);
+    }
+
+    private ClientDtos.Response actualizar(Long id, ClientDtos.Request req, boolean nitUnico) {
         Client c = find(id);
+        // Solo si cambia: los que ya estaban repetidos se tienen que poder editar.
+        String nuevo = normalizarNit(req.nit());
+        if (nitUnico && !java.util.Objects.equals(nuevo, normalizarNit(c.getNit()))) exigirNitLibre(req.nit(), id);
         apply(c, req);
         return withBalance(repository.update(c));
+    }
+
+    /** Dos fichas con el mismo NIT parten en dos el saldo y las compras de la misma persona. */
+    private void exigirNitLibre(@Nullable String nit, @Nullable Long propio) {
+        String n = normalizarNit(nit);
+        if (n == null) return;
+        repository.conNit(tenant.getCompanyId(), n).stream()
+                .filter(c -> !c.getId().equals(propio)).findFirst()
+                .ifPresent(c -> {
+                    throw new IllegalStateException("Ya hay un cliente con el NIT " + nit.trim() + ": " + c.getName() + ".");
+                });
     }
 
     @Transactional
@@ -120,12 +176,13 @@ public class ClientService {
     static void apply(Client c, ClientDtos.Request req) {
         c.setName(req.name());
         c.setNit(req.nit());
-        c.setClientType(req.clientType() != null ? req.clientType() : "CF");
+        c.setClientType(primero(req.clientType(), c.getClientType(), "CF"));
         c.setAddress(req.address());
         c.setPhone(req.phone());
         c.setEmail(req.email());
-        c.setCreditLimit(req.creditLimit() != null ? req.creditLimit() : BigDecimal.ZERO);
-        c.setPaymentTerms(req.paymentTerms() != null ? req.paymentTerms() : 0);
+        // Lo que no viene se conserva (ver ClientDtos.Request).
+        c.setCreditLimit(primero(req.creditLimit(), c.getCreditLimit(), BigDecimal.ZERO));
+        c.setPaymentTerms(primero(req.paymentTerms(), c.getPaymentTerms(), 0));
         // El saldo inicial solo cambia si viene en el request. Antes, editar un
         // cliente sin mandarlo (la pantalla de Clientes no lo envía) lo dejaba
         // en cero y descuadraba su saldo por cobrar (ver la 046).
@@ -134,7 +191,29 @@ public class ClientService {
         } else if (c.getOpeningBalance() == null) {
             c.setOpeningBalance(BigDecimal.ZERO);
         }
-        c.setStatus(req.status() != null ? req.status() : "active");
+        String estado = primero(req.status(), c.getStatus(), "active");
+        if (!ESTADOS.contains(estado)) {
+            throw new IllegalStateException("Estado de cliente no reconocido: " + estado);
+        }
+        c.setStatus(estado);
+        if (req.notes() != null) c.setNotes(req.notes().isBlank() ? null : req.notes().trim());
+        if (req.birthDate() != null) c.setBirthDate(fecha(req.birthDate()));
+    }
+
+    private static <T> T primero(@Nullable T pedido, @Nullable T actual, T porDefecto) {
+        return pedido != null ? pedido : actual != null ? actual : porDefecto;
+    }
+
+    private static @Nullable LocalDate fecha(String texto) {
+        if (texto.isBlank()) return null;
+        LocalDate d;
+        try {
+            d = LocalDate.parse(texto.trim());
+        } catch (DateTimeParseException e) {
+            throw new IllegalStateException("La fecha de nacimiento no es válida: " + texto);
+        }
+        if (d.isAfter(LocalDate.now())) throw new IllegalStateException("La fecha de nacimiento no puede ser futura.");
+        return d;
     }
 
     private Client find(Long id) {
@@ -150,7 +229,7 @@ public class ClientService {
         return new ClientDtos.Response(c.getId(), c.getName(), c.getNit(), c.getClientType(),
                 c.getAddress(), c.getPhone(), c.getEmail(), c.getCreditLimit(),
                 c.getPaymentTerms(), balance != null ? balance : BigDecimal.ZERO,
-                c.getOpeningBalance(), c.getStatus());
+                c.getOpeningBalance(), c.getStatus(), c.getNotes(), c.getBirthDate(), c.getCreatedAt());
     }
 
     private ClientDtos.Response withBalance(Client c) {

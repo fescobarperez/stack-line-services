@@ -51,6 +51,11 @@ public class AuthorizationRepositories {
 
         Page<AuthorizationRequest> findByCompanyIdAndStatusAndRequestedByOrderByResolvedAtDescAndIdDesc(
                 Long companyId, String status, Long requestedBy, Pageable pageable);
+
+        /** La gasta si nadie la ha gastado. Devuelve 0 si ya estaba usada. */
+        @Query("UPDATE AuthorizationRequest r SET r.usedAt = :cuando, r.usedFor = :documento "
+                + "WHERE r.id = :id AND r.companyId = :companyId AND r.usedAt IS NULL")
+        int updateUsada(Long id, Long companyId, java.time.Instant cuando, String documento);
     }
 
     @Repository

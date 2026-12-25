@@ -17,6 +17,8 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.*;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Motor de promociones.
@@ -58,7 +60,31 @@ public class PromotionEngineService {
      */
     @Transactional
     ApplyResponse apply(ApplyRequest req, LocalDate today, LocalTime now) {
-        List<CartItem> items = req.items() == null ? List.of() : req.items();
+        return calcular(req.items() == null ? List.of() : req.items(), eligible(req, today, now));
+    }
+
+    /**
+     * Lo más que las promociones de hoy pueden rebajar de cada producto: con esto
+     * el ERP comprueba que un descuento que dice ser de promoción lo sea.
+     *
+     * No mira el tipo de cliente, porque se elige en la caja y la venta no lo
+     * guarda, y acepta la que terminó hace menos de una hora: el carrito se
+     * armó con ella vigente.
+     */
+    @Transactional
+    public Map<Long, BigDecimal> maximoPorProducto(ApplyRequest req) {
+        return maximoPorProducto(req, LocalDate.now(), LocalTime.now());
+    }
+
+    @Transactional
+    Map<Long, BigDecimal> maximoPorProducto(ApplyRequest req, LocalDate today, LocalTime now) {
+        List<Promotion> promos = vigentes(req.branchId(), today)
+                .filter(p -> matchesHour(p, now) || matchesHour(p, now.minusHours(1))).toList();
+        return calcular(req.items(), promos).lines().stream()
+                .collect(Collectors.toMap(LineDiscount::productId, LineDiscount::discount, BigDecimal::max));
+    }
+
+    private ApplyResponse calcular(List<CartItem> items, List<Promotion> promos) {
         if (items.isEmpty()) return new ApplyResponse(List.of(), List.of(), BigDecimal.ZERO);
 
         BigDecimal subtotal = items.stream()
@@ -72,7 +98,7 @@ public class PromotionEngineService {
         List<AppliedPromotion> applied = new ArrayList<>();
 
         List<Category> arbol = categories.findByCompanyId(tenant.getCompanyId());
-        for (Promotion p : eligible(req, today, now)) {
+        for (Promotion p : promos) {
             Set<String> deCategoria = CategoryTree.nombresConSubcategorias(arbol, p.getCategory());
             Map<Long, BigDecimal> share = switch (String.valueOf(p.getPromoType())) {
                 case "pct_desc"   -> pctDesc(p, items, deCategoria);
@@ -112,17 +138,22 @@ public class PromotionEngineService {
     // ── Filtro de vigencia ───────────────────────────────────────────────
     private List<Promotion> eligible(ApplyRequest req, LocalDate today, LocalTime now) {
         String clientType = req.clientType() == null ? "Consumidor final" : req.clientType();
+        return vigentes(req.branchId(), today)
+                .filter(p -> matchesHour(p, now))
+                .filter(p -> p.getClientType() == null || "Todos".equals(p.getClientType())
+                        || p.getClientType().equals(clientType))
+                .toList();
+    }
+
+    /** Las activas de esa fecha y ese día en esa sucursal, sin mirar la hora ni a quién. */
+    private Stream<Promotion> vigentes(Long branchId, LocalDate today) {
         List<Branch> sucursales = branches.findByCompanyId(tenant.getCompanyId());
         return promotions.findByCompanyId(tenant.getCompanyId()).stream()
                 .filter(p -> "active".equals(p.getStatus()))
                 .filter(p -> p.getDateStart() == null || !today.isBefore(p.getDateStart()))
                 .filter(p -> p.getDateEnd() == null || !today.isAfter(p.getDateEnd()))
                 .filter(p -> matchesDay(p.getDays(), today.getDayOfWeek().getValue() % 7))
-                .filter(p -> matchesHour(p, now))
-                .filter(p -> p.getClientType() == null || "Todos".equals(p.getClientType())
-                        || p.getClientType().equals(clientType))
-                .filter(p -> matchesBranch(p.getBranches(), req.branchId(), sucursales))
-                .toList();
+                .filter(p -> matchesBranch(p.getBranches(), branchId, sucursales));
     }
 
     /**

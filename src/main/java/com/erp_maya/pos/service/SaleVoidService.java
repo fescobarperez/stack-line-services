@@ -8,6 +8,7 @@ import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.fel.service.FelService;
 import com.erp_maya.inventory.service.StockService;
+import com.erp_maya.loyalty.service.SaleLoyaltyService;
 import com.erp_maya.marketing.repository.PromotionUsageRepository;
 import com.erp_maya.pos.domain.CashRegister;
 import com.erp_maya.pos.domain.Sale;
@@ -42,6 +43,7 @@ import java.util.Map;
  *   - Inventario: devuelve a bodega lo vendido, con su movimiento en el kardex.
  *   - Caja: si el turno sigue abierto, saca la venta de sus totales.
  *   - Promociones: sus usos dejan de contar.
+ *   - Puntos: se quitan los que dio y vuelven los que se canjearon.
  *
  * Y queda en estado 'cancelled', el que ya excluyen el saldo de clientes, la
  * antigüedad de CxC, lo facturado de proyectos, el tablero y los reportes.
@@ -67,12 +69,15 @@ public class SaleVoidService {
     private final FelService fel;
     private final CompanySettingRepository settings;
     private final CreditNoteRepository notes;
+    private final SaleLoyaltyService loyalty;
     private final TenantContext tenant;
 
     public SaleVoidService(SaleRepository sales, PaymentRepository payments, PromotionUsageRepository promotionUsage,
                            CashRegisterRepository registers, UserRepository users, StockService stock,
                            JournalEntryRepository entries, PostingService posting, FelService fel,
-                           CompanySettingRepository settings, CreditNoteRepository notes, TenantContext tenant) {
+                           CompanySettingRepository settings, CreditNoteRepository notes,
+                           SaleLoyaltyService loyalty, TenantContext tenant) {
+        this.loyalty = loyalty;
         this.sales = sales;
         this.payments = payments;
         this.promotionUsage = promotionUsage;
@@ -176,6 +181,7 @@ public class SaleVoidService {
         }
 
         promotionUsage.deleteByCompanyIdAndSaleId(companyId, s.getId());
+        loyalty.anular(s);
         fel.anularDeVenta(s, razon);
         if (nota != null) {
             nota.setStatus("cancelled");   // para que Devoluciones la muestre anulada

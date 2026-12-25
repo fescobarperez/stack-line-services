@@ -22,7 +22,7 @@ class AuthorizationDefaultsTest {
     void lasEmpresasNuevasNacenConLosTiposQueUsanElPosLosProyectosYTino() {
         Set<String> codigos = AuthorizationDefaults.TIPOS.stream()
                 .map(AuthorizationDefaults.Tipo::code).collect(Collectors.toSet());
-        assertEquals(Set.of("pos_discount", "project_overrun", "project_overbill", "tino_operation"), codigos);
+        assertEquals(Set.of("pos_discount", "project_overrun", "project_overbill", "credit_limit", "tino_operation"), codigos);
     }
 
     @Test

@@ -58,6 +58,10 @@ public class LoyaltyAccount {
     @Column(name = "last_purchase_date")
     private LocalDate lastPurchaseDate;
 
+    /** Última compra o ajuste. De aquí cuentan los meses para que venzan los puntos. */
+    @Column(name = "last_activity_date", nullable = false)
+    private LocalDate lastActivityDate = LocalDate.now();
+
     @Column(name = "points_earned", nullable = false)
     private Integer pointsEarned = 0;
 
@@ -110,6 +114,9 @@ public class LoyaltyAccount {
 
     public LocalDate getLastPurchaseDate() { return lastPurchaseDate; }
     public void setLastPurchaseDate(LocalDate lastPurchaseDate) { this.lastPurchaseDate = lastPurchaseDate; }
+
+    public LocalDate getLastActivityDate() { return lastActivityDate; }
+    public void setLastActivityDate(LocalDate lastActivityDate) { this.lastActivityDate = lastActivityDate; }
 
     public Integer getPointsEarned() { return pointsEarned; }
     public void setPointsEarned(Integer pointsEarned) { this.pointsEarned = pointsEarned; }

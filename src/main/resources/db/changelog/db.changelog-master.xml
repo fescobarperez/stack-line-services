@@ -149,6 +149,11 @@
     <include file="changes/117_account_active.sql" relativeToChangelogFile="true"/>
     <include file="changes/118_credit_note_documents.sql" relativeToChangelogFile="true"/>
     <include file="changes/119_period_closing.sql" relativeToChangelogFile="true"/>
+    <include file="changes/120_client_notes_and_credit.sql" relativeToChangelogFile="true"/>
+    <include file="changes/121_sale_due_date.sql" relativeToChangelogFile="true"/>
+    <include file="changes/122_loyalty_program.sql" relativeToChangelogFile="true"/>
+    <include file="changes/123_lead_client.sql" relativeToChangelogFile="true"/>
+    <include file="changes/124_authorization_use.sql" relativeToChangelogFile="true"/>
 
     <!-- Catalog ingestion migrations keep their original paths because they
          may already be registered in the shared development database. -->

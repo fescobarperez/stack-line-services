@@ -13,9 +13,9 @@ import java.util.Optional;
 @Repository
 public interface ClientRepository extends JpaRepository<Client, Long> {
 
-    Page<Client> findByCompanyId(Long companyId, Pageable pageable);
+    Page<Client> findByCompanyIdOrderByIdAsc(Long companyId, Pageable pageable);
 
-    Page<Client> findByCompanyIdAndNameContainsIgnoreCase(Long companyId, String name, Pageable pageable);
+    Page<Client> findByCompanyIdAndNameContainsIgnoreCaseOrderByIdAsc(Long companyId, String name, Pageable pageable);
 
     Optional<Client> findByIdAndCompanyId(Long id, Long companyId);
 
@@ -27,14 +27,21 @@ public interface ClientRepository extends JpaRepository<Client, Long> {
      */
     @Query(value = "SELECT c FROM Client c WHERE c.companyId = :companyId "
             + "AND (LOWER(c.name) LIKE :nombre "
-            + "OR UPPER(REPLACE(REPLACE(REPLACE(COALESCE(c.nit, ''), '-', ''), ' ', ''), '.', '')) LIKE :nit)",
+            + "OR UPPER(REPLACE(REPLACE(REPLACE(COALESCE(c.nit, ''), '-', ''), ' ', ''), '.', '')) LIKE :nit) ORDER BY c.id",
            countQuery = "SELECT COUNT(c) FROM Client c WHERE c.companyId = :companyId "
             + "AND (LOWER(c.name) LIKE :nombre "
             + "OR UPPER(REPLACE(REPLACE(REPLACE(COALESCE(c.nit, ''), '-', ''), ' ', ''), '.', '')) LIKE :nit)")
     Page<Client> buscarPorNombreONit(Long companyId, String nombre, String nit, Pageable pageable);
 
-    /** Búsqueda por NIT: identifica al cliente sin depender del nombre escrito. */
-    Optional<Client> findByCompanyIdAndNit(Long companyId, String nit);
+    /**
+     * Clientes con ese NIT, el más antiguo primero. Se compara sin guiones,
+     * espacios, puntos ni diagonales: "9116931-3" y "91169313" son el mismo.
+     * `nit` ya viene normalizado (ver {@code ClientService.normalizarNit}).
+     */
+    @Query("SELECT c FROM Client c WHERE c.companyId = :companyId "
+            + "AND UPPER(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(c.nit, ''), '-', ''), ' ', ''), '.', ''), '/', '')) = :nit "
+            + "ORDER BY c.id")
+    List<Client> conNit(Long companyId, String nit);
 
     /**
      * Búsqueda por teléfono comparando solo dígitos y por el final: el número

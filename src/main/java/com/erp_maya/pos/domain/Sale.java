@@ -21,6 +21,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -120,9 +121,30 @@ public class Sale {
     @Column(name = "project_id")
     private Long projectId;
 
-    /** La autorización que permitió el descuento manual, si hizo falta. */
+    /** La autorización que permitió el descuento libre o facturar el proyecto de más, si hizo falta. */
     @Column(name = "authorization_id")
     private Long authorizationId;
+
+    /** Vencimiento de una venta al crédito, fijo desde que se emite (121). */
+    @Column(name = "due_date")
+    private LocalDate dueDate;
+
+    /**
+     * Puntos de Fidelización (122). En una nota de crédito son los que deshizo:
+     * con eso anular la nota los devuelve igual.
+     */
+    @Column(name = "loyalty_account_id")
+    private Long loyaltyAccountId;
+
+    @Column(name = "loyalty_points_earned", nullable = false)
+    private int loyaltyPointsEarned;
+
+    @Column(name = "loyalty_points_redeemed", nullable = false)
+    private int loyaltyPointsRedeemed;
+
+    /** Lo rebajado por puntos; ya va dentro de discountTotal. */
+    @Column(name = "loyalty_discount", nullable = false)
+    private BigDecimal loyaltyDiscount = BigDecimal.ZERO;
 
     private String status = "paid";
 
@@ -218,8 +240,24 @@ public class Sale {
     public Long getProjectId() { return projectId; }
     public void setProjectId(Long projectId) { this.projectId = projectId; }
 
+
     public Long getAuthorizationId() { return authorizationId; }
     public void setAuthorizationId(Long authorizationId) { this.authorizationId = authorizationId; }
+
+    public LocalDate getDueDate() { return dueDate; }
+    public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+
+    public Long getLoyaltyAccountId() { return loyaltyAccountId; }
+    public void setLoyaltyAccountId(Long loyaltyAccountId) { this.loyaltyAccountId = loyaltyAccountId; }
+
+    public int getLoyaltyPointsEarned() { return loyaltyPointsEarned; }
+    public void setLoyaltyPointsEarned(int loyaltyPointsEarned) { this.loyaltyPointsEarned = loyaltyPointsEarned; }
+
+    public int getLoyaltyPointsRedeemed() { return loyaltyPointsRedeemed; }
+    public void setLoyaltyPointsRedeemed(int loyaltyPointsRedeemed) { this.loyaltyPointsRedeemed = loyaltyPointsRedeemed; }
+
+    public BigDecimal getLoyaltyDiscount() { return loyaltyDiscount; }
+    public void setLoyaltyDiscount(BigDecimal loyaltyDiscount) { this.loyaltyDiscount = loyaltyDiscount; }
 
     public BigDecimal getDiscountTotal() { return discountTotal; }
     public void setDiscountTotal(BigDecimal discountTotal) { this.discountTotal = discountTotal; }

@@ -8,6 +8,7 @@ import com.erp_maya.company.domain.Establishment;
 import com.erp_maya.company.repository.CompanyRepository;
 import com.erp_maya.fel.domain.FelDocument;
 import com.erp_maya.fel.repository.FelDocumentRepository;
+import com.erp_maya.loyalty.repository.LoyaltyAccountRepository;
 import com.erp_maya.mail.service.MailService;
 import com.erp_maya.pos.domain.Sale;
 import com.erp_maya.pos.domain.SaleItem;
@@ -15,6 +16,7 @@ import com.erp_maya.pos.dto.SaleDtos;
 import com.erp_maya.pos.repository.SaleRepository;
 import com.erp_maya.settings.repository.CompanySettingRepository;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
+import io.micronaut.core.annotation.Nullable;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
@@ -53,11 +55,13 @@ public class SaleTicketService {
     private final CompanyRepository companies;
     private final CompanySettingRepository settings;
     private final MailService mail;
+    private final LoyaltyAccountRepository loyalty;
     private final TenantContext tenant;
 
     public SaleTicketService(SaleRepository sales, FelDocumentRepository felDocuments,
                              CompanyRepository companies, CompanySettingRepository settings,
-                             MailService mail, TenantContext tenant) {
+                             MailService mail, LoyaltyAccountRepository loyalty, TenantContext tenant) {
+        this.loyalty = loyalty;
         this.sales = sales;
         this.felDocuments = felDocuments;
         this.companies = companies;
@@ -123,7 +127,16 @@ public class SaleTicketService {
                         .toList(),
                 s.getRelatedSaleId() == null ? null : sales.findByIdAndCompanyId(s.getRelatedSaleId(), companyId)
                         .map(Sale::getDocNumber).orElse(null),
-                s.getReason());
+                s.getReason(), puntos(s));
+    }
+
+    /** Los puntos de la venta. En una nota de crédito no van: ahí son los que se deshicieron. */
+    private @Nullable SaleDtos.TicketLoyalty puntos(Sale s) {
+        if (s.getLoyaltyAccountId() == null || SaleService.resta(s)) return null;
+        return loyalty.findByIdAndCompanyId(s.getLoyaltyAccountId(), s.getCompanyId())
+                .map(a -> new SaleDtos.TicketLoyalty(s.getLoyaltyPointsEarned(), s.getLoyaltyPointsRedeemed(),
+                        cero(s.getLoyaltyDiscount()), a.getPointsBalance()))
+                .orElse(null);
     }
 
     /**
@@ -232,9 +245,10 @@ public class SaleTicketService {
         }
         sb.append("</table><div class=\"sep\"></div><table>");
         fila(sb, "Subtotal", quetzales(t.subtotal()));
-        if (t.discountTotal() != null && t.discountTotal().signum() > 0) {
-            fila(sb, "Descuento", "-" + quetzales(t.discountTotal()));
-        }
+        BigDecimal canje = t.loyalty() == null ? BigDecimal.ZERO : cero(t.loyalty().discount());
+        BigDecimal rebaja = cero(t.discountTotal()).subtract(canje);
+        if (rebaja.signum() > 0) fila(sb, "Descuento", "-" + quetzales(rebaja));
+        if (canje.signum() > 0) fila(sb, "Canje de " + t.loyalty().redeemed() + " puntos", "-" + quetzales(canje));
         fila(sb, "Gravable", quetzales(t.taxableBase()));
         fila(sb, "IVA " + num(t.taxRate()) + "%", quetzales(t.tax()));
         sb.append("</table><div class=\"sep\"></div><table><tr class=\"tot\"><td>TOTAL</td><td class=\"r\">")
@@ -247,6 +261,10 @@ public class SaleTicketService {
             sb.append("<tr><td class=\"s\">&#160;&#160;").append(esc(etiquetaPago(p.method())));
             if (noVacio(p.reference())) sb.append(" · Ref. ").append(esc(p.reference()));
             sb.append("</td><td class=\"r s\">").append(esc(quetzales(p.amount()))).append("</td></tr>");
+        }
+        if (t.loyalty() != null) {
+            fila(sb, "Puntos ganados", String.valueOf(t.loyalty().earned()));
+            fila(sb, "Puntos disponibles", String.valueOf(t.loyalty().balance()));
         }
         sb.append("</table><div class=\"sep\"></div>");
 
@@ -271,6 +289,7 @@ public class SaleTicketService {
     static int altoMm(SaleDtos.Ticket t) {
         int lineas = t.lines() == null ? 0 : t.lines().size();
         return Math.min(2000, 150 + lineas * 9 + desglose(t).size() * 5 + (t.fel() != null ? 10 : 0)
+                + (t.loyalty() != null ? 15 : 0)
                 + (noVacio(t.clientName()) ? t.clientName().length() / 24 * 4 : 0)
                 + (noVacio(t.relatedDocNumber()) ? 5 + (noVacio(t.reason()) ? 5 + t.reason().length() / 8 : 0) : 0));
     }

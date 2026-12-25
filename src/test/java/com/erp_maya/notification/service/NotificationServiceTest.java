@@ -383,6 +383,6 @@ class NotificationServiceTest {
         List<AuthorizationDtos.StepResponse> pasos = motivo == null ? List.of()
                 : List.of(new AuthorizationDtos.StepResponse(1L, 2L, "Ana", estado, motivo, AHORA));
         return new AuthorizationDtos.Response(id, "pos_discount", "Descuento", null, 1L, "Luis", null, null, new BigDecimal("85"),
-                "GTQ", null, null, estado, "tray", null, null, null, AHORA, AHORA, pasos);
+                "GTQ", null, null, estado, "tray", null, null, null, AHORA, AHORA, pasos, null, null);
     }
 }

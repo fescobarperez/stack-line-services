@@ -9,5 +9,5 @@ import io.micronaut.data.repository.GenericRepository;
 @Repository
 public interface AccessLogRowRepository extends GenericRepository<AccessLogRow, Long> {
 
-    Page<AccessLogRow> findByPatientIdAndCompanyId(Long patientId, Long companyId, Pageable pageable);
+    Page<AccessLogRow> findByPatientIdAndCompanyIdOrderByOccurredAtDescAndIdDesc(Long patientId, Long companyId, Pageable pageable);
 }

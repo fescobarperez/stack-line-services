@@ -31,7 +31,7 @@ class SaleTicketServiceTest {
                 List.of(new SaleDtos.TicketLine("Pérgola & deck", new BigDecimal("2.000"), "m2",
                         new BigDecimal("560"), new BigDecimal("20"), new BigDecimal("1100"), "manual")),
                 new BigDecimal("1120"), new BigDecimal("20"), new BigDecimal("982.14"), new BigDecimal("117.86"),
-                new BigDecimal("12"), new BigDecimal("1100"), metodo, false, fel, "paid", null, null, pagos, null, null);
+                new BigDecimal("12"), new BigDecimal("1100"), metodo, false, fel, "paid", null, null, pagos, null, null, null);
     }
 
     @Test
@@ -64,7 +64,7 @@ class SaleTicketServiceTest {
 
     @Test
     void generaUnPdf() throws Exception {
-        SaleTicketService s = new SaleTicketService(null, null, null, null, null, null);
+        SaleTicketService s = new SaleTicketService(null, null, null, null, null, null, null);
         byte[] pdf = s.pdf(ticket(null, "FAC-000123"));
         assertTrue(pdf.length > 500);
         assertEquals("%PDF", new String(pdf, 0, 4, StandardCharsets.US_ASCII));
@@ -98,7 +98,7 @@ class SaleTicketServiceTest {
                 t.legalName(), t.companyNit(), t.companyAddress(), t.companyPhone(), t.companyEmail(), t.branchName(),
                 t.cashier(), t.clientName(), t.clientNit(), t.clientEmail(), t.lines(), t.subtotal(), t.discountTotal(),
                 t.taxableBase(), t.tax(), t.taxRate(), t.total(), t.paymentMethod(), t.credit(), t.fel(),
-                "cancelled", Instant.now(), "Error en el precio", t.payments(), null, null);
+                "cancelled", Instant.now(), "Error en el precio", t.payments(), null, null, null);
         String html = SaleTicketService.xhtml(anulada);
         assertTrue(html.contains("*** ANULADA ***"));
         assertTrue(html.contains("Motivo: Error en el precio"));
@@ -112,7 +112,7 @@ class SaleTicketServiceTest {
                 t.legalName(), t.companyNit(), t.companyAddress(), t.companyPhone(), t.companyEmail(), t.branchName(),
                 t.cashier(), t.clientName(), t.clientNit(), t.clientEmail(), t.lines(), t.subtotal(), t.discountTotal(),
                 t.taxableBase(), t.tax(), t.taxRate(), t.total(), "credito", true, t.fel(),
-                "paid", null, null, t.payments(), "FAC-000044", "Llegó golpeada & rayada");
+                "paid", null, null, t.payments(), "FAC-000044", "Llegó golpeada & rayada", null);
         String html = SaleTicketService.xhtml(nota);
         assertTrue(html.contains("NOTA DE CRÉDITO"));
         assertTrue(html.contains("Modifica") && html.contains("FAC-000044"));
@@ -121,7 +121,7 @@ class SaleTicketServiceTest {
         assertFalse(html.contains("GRACIAS"));
         assertTrue(html.contains("ventas@maderaviva.gt"));
         assertTrue(SaleTicketService.altoMm(nota) > SaleTicketService.altoMm(t));
-        byte[] pdf = new SaleTicketService(null, null, null, null, null, null).pdf(nota);
+        byte[] pdf = new SaleTicketService(null, null, null, null, null, null, null).pdf(nota);
         assertEquals("%PDF", new String(pdf, 0, 4, StandardCharsets.US_ASCII));
 
         String venta = SaleTicketService.xhtml(t);
@@ -136,8 +136,8 @@ class SaleTicketServiceTest {
                 t.cashier(), "Distribuidora de Materiales y Acabados Las Flores de Occidente, Sociedad Anónima", "7654321-0",
                 t.clientEmail(), t.lines(), t.subtotal(), t.discountTotal(), t.taxableBase(), t.tax(), t.taxRate(), t.total(),
                 "credito", true, t.fel(), "paid", null, null, t.payments(), "FAC-000048",
-                "El cliente devolvió la mitad del pedido porque llegó con la madera rayada");
-        byte[] pdf = new SaleTicketService(null, null, null, null, null, null).pdf(nota);
+                "El cliente devolvió la mitad del pedido porque llegó con la madera rayada", null);
+        byte[] pdf = new SaleTicketService(null, null, null, null, null, null, null).pdf(nota);
         try (PDDocument doc = Loader.loadPDF(pdf)) {
             assertEquals(1, doc.getNumberOfPages(), "cabe en un solo rollo");
             float ancho = doc.getPage(0).getMediaBox().getWidth();
@@ -187,9 +187,26 @@ class SaleTicketServiceTest {
                 base.clientEmail(), List.of(new SaleDtos.TicketLine("Consulta", BigDecimal.ONE, null,
                         new BigDecimal("250"), new BigDecimal("50"), new BigDecimal("200"), "anticipo")),
                 base.subtotal(), base.discountTotal(), base.taxableBase(), base.tax(), base.taxRate(), base.total(),
-                base.paymentMethod(), false, null, "paid", null, null, List.of(), null, null);
+                base.paymentMethod(), false, null, "paid", null, null, List.of(), null, null, null);
         String html = SaleTicketService.xhtml(t);
         assertTrue(html.contains("1 u x Q 250.00 · anticipo Q 50.00"));
         assertFalse(html.contains("desc. Q 50.00"));
+    }
+
+    @Test
+    void elCanjeDePuntosVaApartePorQueNoEsUnDescuentoDeLaCaja() {
+        SaleDtos.Ticket b = ticket(null, "FAC-000124");
+        // Q 20 de descuento más Q 15.50 por 155 puntos.
+        SaleDtos.Ticket t = new SaleDtos.Ticket(b.saleId(), b.docType(), b.docNumber(), b.saleDate(), b.companyName(),
+                b.legalName(), b.companyNit(), b.companyAddress(), b.companyPhone(), b.companyEmail(), b.branchName(),
+                b.cashier(), b.clientName(), b.clientNit(), b.clientEmail(), b.lines(), b.subtotal(), new BigDecimal("35.50"),
+                b.taxableBase(), b.tax(), b.taxRate(), b.total(), b.paymentMethod(), false, null, "paid", null, null,
+                b.payments(), null, null, new SaleDtos.TicketLoyalty(108, 155, new BigDecimal("15.50"), 73));
+        String html = SaleTicketService.xhtml(t);
+        assertTrue(html.contains("Descuento</td><td class=\"d\">-Q 20.00"));
+        assertTrue(html.contains("Canje de 155 puntos</td><td class=\"d\">-Q 15.50"));
+        assertTrue(html.contains("Puntos ganados</td><td class=\"d\">108"));
+        assertTrue(html.contains("Puntos disponibles</td><td class=\"d\">73"));
+        assertFalse(SaleTicketService.xhtml(b).contains("Puntos"));
     }
 }

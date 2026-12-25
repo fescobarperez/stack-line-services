@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -54,7 +55,7 @@ class ReceivableAgingServiceTest {
     }
 
     private void factura(Long id, String total) {
-        facturas.add(new Object[]{id, "FAC-" + id, 29L, "Hotel", Instant.now(), n(total), 30});
+        facturas.add(new Object[]{id, "FAC-" + id, 29L, "Hotel", Instant.now(), n(total), LocalDate.now().plusDays(30)});
     }
 
     private void nota(Long venta, String total) { notas.add(new Object[]{29L, "Hotel", venta, n(total)}); }

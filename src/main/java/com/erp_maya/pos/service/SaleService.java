@@ -6,10 +6,9 @@ import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.accounting.service.PostingService;
 import com.erp_maya.accounting.service.PostingCase;
-import com.erp_maya.authorization.dto.AuthorizationDtos;
-import com.erp_maya.authorization.service.AuthorizationService;
 import com.erp_maya.project.domain.Project;
 import com.erp_maya.project.repository.ProjectRepositories;
+import com.erp_maya.project.service.ProjectService;
 import com.erp_maya.sequence.service.DocumentSequenceService;
 import com.erp_maya.settings.service.TaxService;
 import com.erp_maya.company.domain.Branch;
@@ -17,7 +16,9 @@ import com.erp_maya.company.repository.BranchRepository;
 import com.erp_maya.fel.dto.FelDtos;
 import com.erp_maya.fel.service.FelService;
 import com.erp_maya.inventory.service.StockService;
+import com.erp_maya.loyalty.service.SaleLoyaltyService;
 import com.erp_maya.partner.repository.ClientRepository;
+import com.erp_maya.partner.service.ClientCreditPolicy;
 import com.erp_maya.pos.domain.CashRegister;
 import com.erp_maya.pos.domain.Sale;
 import com.erp_maya.pos.domain.SalePayment;
@@ -78,7 +79,10 @@ public class SaleService {
     private final ProjectRepositories.Projects projects;
     private final DocumentSequenceService sequences;
     private final PostingService posting;
-    private final AuthorizationService authorizations;
+    private final ProjectService projectService;
+    private final SaleDiscountPolicy discountPolicy;
+    private final ClientCreditPolicy creditPolicy;
+    private final SaleLoyaltyService loyalty;
     private final TenantContext tenant;
 
     public SaleService(SaleRepository sales, ProductRepository products, BranchRepository branches,
@@ -86,12 +90,15 @@ public class SaleService {
                        PromotionUsageRepository promotionUsage,
                        StockService stockService, FelService fel, TenantContext tenant,
                        TaxService taxService, ProjectRepositories.Projects projects,
-                       AuthorizationService authorizations, DocumentSequenceService sequences,
-                       PostingService posting) {
+                       ProjectService projectService, SaleDiscountPolicy discountPolicy, DocumentSequenceService sequences,
+                       PostingService posting, ClientCreditPolicy creditPolicy, SaleLoyaltyService loyalty) {
+        this.creditPolicy = creditPolicy;
+        this.loyalty = loyalty;
         this.posting = posting;
         this.projects = projects;
         this.sequences = sequences;
-        this.authorizations = authorizations;
+        this.projectService = projectService;
+        this.discountPolicy = discountPolicy;
         this.sales = sales;
         this.products = products;
         this.branches = branches;
@@ -107,7 +114,7 @@ public class SaleService {
 
     @Transactional
     public Page<SaleDtos.Response> list(Pageable pageable) {
-        return sales.findByCompanyIdOrderBySaleDateDesc(tenant.getCompanyId(), pageable)
+        return sales.findByCompanyIdOrderBySaleDateDescAndIdDesc(tenant.getCompanyId(), pageable)
                 .map(SaleService::toResponse);
     }
 
@@ -117,8 +124,25 @@ public class SaleService {
                 .orElseThrow(() -> new ResourceNotFoundException("Venta " + id + " no encontrada")));
     }
 
+    /**
+     * Venta del POS o factura de un proyecto. Su descuento libre pasa por
+     * Autorizaciones: quien llama no puede decir que ya está revisado.
+     */
     @Transactional
     public SaleDtos.Response create(SaleDtos.Request req) {
+        return registrar(req, true);
+    }
+
+    /**
+     * Factura que arma otro módulo del ERP, que ya revisó su descuento con sus
+     * propios permisos (Caja clínica). No se expone en la API.
+     */
+    @Transactional
+    public SaleDtos.Response createInterna(SaleDtos.Request req) {
+        return registrar(req, false);
+    }
+
+    private SaleDtos.Response registrar(SaleDtos.Request req, boolean revisarDescuento) {
         Long companyId = tenant.getCompanyId();
         User user = req.userId() == null ? null
                 : users.findByIdAndCompanyId(req.userId(), companyId).orElse(null);
@@ -225,7 +249,7 @@ public class SaleService {
             // las estadísticas de promociones.
             item.setDiscountSource(discount.signum() == 0 ? "none"
                     : (ir.promotionId() != null ? "promo"
-                       : (ir.discountSource() != null ? ir.discountSource() : "manual")));
+                       : (!revisarDescuento && ir.discountSource() != null ? ir.discountSource() : "manual")));
             item.setPromotionId(ir.promotionId());
             item.setLineTotal(lineTotal);
             sale.addItem(item);
@@ -234,7 +258,6 @@ public class SaleService {
 
         // Descuento manual sobre el total, aparte de los de línea.
         BigDecimal headerDiscount = req.discountTotal() != null ? req.discountTotal() : BigDecimal.ZERO;
-        sale.setAuthorizationId(req.authorizationId());
         sale.setProjectId(req.projectId());
         if (headerDiscount.signum() > 0) {
             if (headerDiscount.compareTo(total) > 0) {
@@ -250,13 +273,32 @@ public class SaleService {
                         .divide(base, 3, RoundingMode.HALF_UP));
         }
 
+        Long autorizacion = revisarDescuento ? discountPolicy.revisar(sale, headerDiscount, req.authorizationId()) : null;
+
+        // Puntos canjeados: rebajan lo que queda después del descuento, y van
+        // aparte de él porque no los autoriza nadie, son del cliente.
+        BigDecimal porPuntos = loyalty.canjear(sale, req.loyaltyPoints(), total);
+        total = total.subtract(porPuntos);
+        sale.setDiscountTotal(sale.getDiscountTotal().add(porPuntos));
+
         BigDecimal rate = taxService.rate();
         BigDecimal tax = total.multiply(TaxService.factorOverGross(rate)).setScale(2, RoundingMode.HALF_UP);
         sale.setTaxRate(rate);
         sale.setTotal(total);
         // Después de calcular el total y antes de guardar: el umbral se mide
         // sobre el monto del documento, que hasta esta línea no existía.
-        assertBillable(req.projectId(), sale, req.authorizationId());
+        Long paraElProyecto = projectService.autorizarFactura(req.projectId(), total, req.authorizationId(), sale.getDocNumber());
+        // En la venta queda la que de verdad usó, no la que venga en la petición.
+        sale.setAuthorizationId(autorizacion != null ? autorizacion : paraElProyecto);
+        // Una nota de débito corrige algo ya vendido: el bloqueo no la frena.
+        if (!AMENDING_TYPES.contains(docType)) {
+            creditPolicy.revisar(sale.getClient(), credit, total, req.creditAuthorizationId(), sale.getDocNumber());
+        }
+        // El plazo que tiene hoy: cambiarlo después no mueve las ya emitidas.
+        if (credit && sale.getClient() != null) {
+            Integer plazo = sale.getClient().getPaymentTerms();
+            sale.setDueDate(LocalDate.now().plusDays(plazo != null ? plazo : 0));
+        }
         sale.setTax(tax);
         sale.setSubtotal(total.subtract(tax));
 
@@ -311,6 +353,7 @@ public class SaleService {
         }
 
         contabilizar(saved);
+        loyalty.registrar(saved);
 
         // DTE de la venta. En Guatemala toda venta pagada emite factura, así que se
         // certifica en la misma transacción: si el DTE falla, la venta no queda huérfana.
@@ -415,48 +458,6 @@ public class SaleService {
     }
 
     /**
-     * Facturar por encima de lo contratado necesita autorización.
-     *
-     * No es un bloqueo: facturar de más pasa legítimamente —una orden de cambio
-     * que todavía no se refleja en el contratado—. Pero no debe pasar en
-     * silencio, porque lo contratado es la referencia contra la que se mide el
-     * margen del proyecto entero.
-     *
-     * Se evalúa contra lo YA facturado más este documento, que es lo que
-     * quedaría si se emite. Mismo camino que ProjectService.assertAuthorized:
-     * el consumidor nunca decide si hace falta, se lo pregunta al motor.
-     */
-    private void assertBillable(Long projectId, Sale sale, Long authorizationId) {
-        if (projectId == null) return;
-        Project p = projects.findById(projectId).orElse(null);
-        if (p == null || p.getContractedAmount() == null
-                || p.getContractedAmount().signum() <= 0) return;
-
-        BigDecimal already = sales.findByCompanyIdAndProjectId(p.getCompanyId(), p.getId()).stream()
-                .filter(x -> !"cancelled".equalsIgnoreCase(String.valueOf(x.getStatus())))
-                .map(x -> x.getSignedTotal() != null ? x.getSignedTotal() : BigDecimal.ZERO)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal after = already.add(sale.getTotal());
-        BigDecimal pct = after.multiply(new BigDecimal("100"))
-                .divide(p.getContractedAmount(), 3, RoundingMode.HALF_UP);
-
-        var check = authorizations.evaluate(new AuthorizationDtos.EvaluateRequest(
-                "project_overbill", null, sale.getTotal(), p.getCurrency(), pct));
-        if (!check.required()) return;
-
-        if (authorizationId == null) {
-            throw new IllegalStateException(String.format(
-                    "Este documento llevaría lo facturado al %.1f%% de lo contratado del proyecto %s "
-                    + "y requiere autorización de %s.", pct, p.getCode(), check.levelName()));
-        }
-        var auth = authorizations.get(authorizationId);
-        if (!"approved".equals(auth.status()) || !"project_overbill".equals(auth.type())) {
-            throw new IllegalStateException(
-                    "La autorización " + authorizationId + " no es válida para facturar este proyecto");
-        }
-    }
-
-    /**
      * El signo para la respuesta. La columna generada es la fuente de verdad y
      * la que suman todas las agregaciones; pero recién insertada la entidad
      * todavía no la trae de vuelta, y devolver null en el POST sería un bache
@@ -495,6 +496,7 @@ public class SaleService {
                 s.getDeliveredAt(), s.getDeliveredTo(),
                 s.getStatus(), items, s.getVoidedAt(), s.getVoidReason(),
                 s.getPayments() == null ? List.of() : s.getPayments().stream()
-                        .map(p -> new SaleDtos.PaymentResponse(p.getMethod(), p.getAmount(), p.getReference())).toList());
+                        .map(p -> new SaleDtos.PaymentResponse(p.getMethod(), p.getAmount(), p.getReference())).toList(),
+                s.getDueDate(), s.getLoyaltyPointsEarned(), s.getLoyaltyPointsRedeemed());
     }
 }

@@ -12,7 +12,7 @@ import java.util.List;
 public interface CreditSaleRepository extends JpaRepository<Sale, Long> {
 
     /**
-     * [ saleId, docNumber, clientId, clientName, saleDate, total, paymentTerms ] de las ventas
+     * [ saleId, docNumber, clientId, clientName, saleDate, total, dueDate ] de las ventas
      * a crédito, ordenadas por fecha. Sin las notas de crédito: no son algo que
      * se cobre, bajan el documento que modifican.
      *
@@ -20,7 +20,7 @@ public interface CreditSaleRepository extends JpaRepository<Sale, Long> {
      * espacio de más o una tilde sacaban la venta de cuentas por cobrar. Desde
      * la 048 hay una columna que lo dice.
      */
-    @Query("SELECT s.id, s.docNumber, s.client.id, s.client.name, s.saleDate, s.total, s.client.paymentTerms "
+    @Query("SELECT s.id, s.docNumber, s.client.id, s.client.name, s.saleDate, s.total, s.dueDate "
             + "FROM Sale s WHERE s.companyId = :companyId AND s.client IS NOT NULL "
             + "AND s.credit = TRUE AND s.status <> 'cancelled' AND s.docType NOT IN ('NCRE','NABN') ORDER BY s.saleDate")
     List<Object[]> creditSales(Long companyId);

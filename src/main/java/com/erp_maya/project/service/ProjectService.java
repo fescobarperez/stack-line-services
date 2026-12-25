@@ -5,8 +5,7 @@ import com.erp_maya.common.TenantContext;
 import com.erp_maya.sequence.service.DocumentSequenceService;
 import com.erp_maya.accounting.service.PostingService;
 import com.erp_maya.accounting.service.PostingCase;
-import com.erp_maya.authorization.dto.AuthorizationDtos;
-import com.erp_maya.authorization.service.AuthorizationService;
+import com.erp_maya.authorization.service.AuthorizationGate;
 import com.erp_maya.catalog.domain.Product;
 import com.erp_maya.catalog.repository.ProductRepository;
 import com.erp_maya.company.domain.Branch;
@@ -37,6 +36,7 @@ import com.erp_maya.quote.domain.Quote;
 import com.erp_maya.quote.repository.QuoteRepository;
 import com.erp_maya.quote.dto.QuoteChargeDtos;
 import com.erp_maya.quote.service.QuoteChargeService;
+import io.micronaut.core.annotation.Nullable;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
@@ -79,7 +79,7 @@ public class ProjectService {
     private final ProductStockRepository stock;
     private final StockService stockService;
     private final UserRepository users;
-    private final AuthorizationService authorizations;
+    private final AuthorizationGate gate;
     private final PostingService posting;
     private final TenantContext tenant;
 
@@ -94,7 +94,7 @@ public class ProjectService {
                           PurchaseInvoiceRepository purchaseInvoices, SaleRepository sales,
                           ProductRepository products, BranchRepository branches,
                           ProductStockRepository stock, StockService stockService,
-                          UserRepository users, AuthorizationService authorizations,
+                          UserRepository users, AuthorizationGate gate,
                           PostingService posting,
                           DocumentSequenceService sequences,
                           TenantContext tenant) {
@@ -116,7 +116,7 @@ public class ProjectService {
         this.stock = stock;
         this.stockService = stockService;
         this.users = users;
-        this.authorizations = authorizations;
+        this.gate = gate;
         this.posting = posting;
         this.tenant = tenant;
     }
@@ -177,7 +177,7 @@ public class ProjectService {
         if (!List.of("purchase", "material", "labor", "other").contains(req.source())) {
             throw new IllegalStateException("Origen de costo no válido: " + req.source());
         }
-        assertAuthorized(p, req.amount(), req.authorizationId());
+        Long autorizacion = autorizarCargo(p, req.amount(), req.authorizationId());
         ProjectCost c = new ProjectCost();
         c.setCompanyId(p.getCompanyId());
         c.setProjectId(p.getId());
@@ -187,7 +187,7 @@ public class ProjectService {
         c.setAmount(req.amount());
         c.setCostDate(req.costDate() != null ? req.costDate() : LocalDate.now());
         c.setCreatedBy(userId);
-        c.setAuthorizationId(req.authorizationId());
+        c.setAuthorizationId(autorizacion);
         costs.save(c);
         return toResponse(p, true);
     }
@@ -231,7 +231,7 @@ public class ProjectService {
                 ? product.getAvgCost()
                 : (product.getCost() != null ? product.getCost() : BigDecimal.ZERO);
         BigDecimal amount = unitCost.multiply(req.quantity()).setScale(2, RoundingMode.HALF_UP);
-        assertAuthorized(p, amount, req.authorizationId());
+        Long autorizacion = autorizarCargo(p, amount, req.authorizationId());
 
         User user = userId == null ? null : users.findByIdAndCompanyId(userId, companyId).orElse(null);
         // Con lotes la salida puede repartirse en varios; la partida y el cargo
@@ -263,7 +263,7 @@ public class ProjectService {
         c.setAmount(amount);
         c.setCostDate(LocalDate.now());
         c.setCreatedBy(userId);
-        c.setAuthorizationId(req.authorizationId());
+        c.setAuthorizationId(autorizacion);
         costs.save(c);
         return toResponse(p, true);
     }
@@ -316,32 +316,51 @@ public class ProjectService {
     /**
      * Un cargo que lleve el proyecto sobre el umbral necesita autorización.
      *
-     * El porcentaje evaluado incluye el cargo nuevo: es lo que consumiría del
-     * contratado si se registra. Se consulta al motor —el consumidor nunca
-     * decide si hace falta— y se exige una autorización aprobada de ese tipo.
+     * El porcentaje incluye el cargo nuevo: es lo que consumiría de lo
+     * contratado si se registra. Se mide con las cifras de la pantalla (las
+     * cotizaciones aprobadas y sus cargos); antes miraba solo el campo del
+     * proyecto, que en los que nacen de una cotización está en cero.
      */
-    private void assertAuthorized(Project p, BigDecimal newAmount, Long authorizationId) {
-        BigDecimal contracted = p.getContractedAmount();
-        if (contracted == null || contracted.signum() <= 0) return;   // sin contratado no hay umbral
+    private @Nullable Long autorizarCargo(Project p, BigDecimal monto, @Nullable Long autorizacionId) {
+        BigDecimal pct = porcentaje(p, realExecutedCost(p).add(monto));
+        if (pct == null) return null;
+        return gate.exigir(operacion("project_overrun", p, monto, pct, p.getCode()), autorizacionId,
+                nivel -> "Este cargo llevaría el proyecto al " + AuthorizationGate.pct(pct)
+                        + " de lo contratado y requiere autorización de " + nivel + ".");
+    }
 
-        BigDecimal already = costs.findByProjectIdOrderByCostDateDesc(p.getId())
-                .stream().map(ProjectCost::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal pct = already.add(newAmount).multiply(new BigDecimal("100"))
-                .divide(contracted, 3, RoundingMode.HALF_UP);
+    /**
+     * Facturar por encima de lo contratado necesita autorización.
+     *
+     * No es un bloqueo: facturar de más pasa legítimamente —una orden de cambio
+     * que todavía no se refleja en el contratado—. Pero no debe pasar en
+     * silencio, porque lo contratado es la referencia contra la que se mide el
+     * margen del proyecto entero. Se evalúa contra lo ya facturado más este
+     * documento, que es lo que quedaría si se emite.
+     *
+     * @return la autorización que usa el documento; null si no le hizo falta
+     */
+    @Transactional
+    public @Nullable Long autorizarFactura(@Nullable Long projectId, BigDecimal total,
+                                           @Nullable Long autorizacionId, String documento) {
+        if (projectId == null) return null;
+        Project p = find(projectId);
+        BigDecimal pct = porcentaje(p, totalInvoiced(p).add(total));
+        if (pct == null) return null;
+        return gate.exigir(operacion("project_overbill", p, total, pct, documento), autorizacionId,
+                nivel -> "Este documento llevaría lo facturado al " + AuthorizationGate.pct(pct)
+                        + " de lo contratado del proyecto " + p.getCode() + " y requiere autorización de " + nivel + ".");
+    }
 
-        var check = authorizations.evaluate(new AuthorizationDtos.EvaluateRequest(
-                "project_overrun", null, newAmount, p.getCurrency(), pct));
-        if (!check.required()) return;
+    /** Qué parte de lo contratado es ese monto, en %. Null si el proyecto no tiene contratado. */
+    private @Nullable BigDecimal porcentaje(Project p, BigDecimal monto) {
+        BigDecimal contratado = contracted(p, Quote::getTotal);
+        return contratado == null || contratado.signum() <= 0 ? null
+                : monto.multiply(new BigDecimal("100")).divide(contratado, 3, RoundingMode.HALF_UP);
+    }
 
-        if (authorizationId == null) {
-            throw new IllegalStateException(String.format(
-                    "Este cargo llevaría el proyecto al %.1f%% de lo contratado y requiere autorización de %s.",
-                    pct, check.levelName()));
-        }
-        var auth = authorizations.get(authorizationId);
-        if (!"approved".equals(auth.status()) || !"project_overrun".equals(auth.type())) {
-            throw new IllegalStateException("La autorización " + authorizationId + " no es válida para este cargo");
-        }
+    private static AuthorizationGate.Operacion operacion(String tipo, Project p, BigDecimal monto, BigDecimal pct, String documento) {
+        return new AuthorizationGate.Operacion(tipo, monto, p.getCurrency(), pct, null, "projectId", p.getId(), documento);
     }
 
     private Client requireClient(Long clientId) {

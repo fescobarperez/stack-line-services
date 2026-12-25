@@ -52,7 +52,9 @@ public class AuthorizationDtos {
                            String payload, String status, String resolutionMode,
                            String reference, Long levelId, String levelName,
                            Instant createdAt, Instant resolvedAt,
-                           List<StepResponse> steps) {}
+                           List<StepResponse> steps,
+                           /** Cuándo y en qué documento se gastó; nulos si no se ha usado. */
+                           Instant usedAt, String usedFor) {}
 
     // ── Catálogo (/api/authorization-config) ─────────────────────────────
 

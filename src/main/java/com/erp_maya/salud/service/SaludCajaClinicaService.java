@@ -328,9 +328,9 @@ public class SaludCajaClinicaService {
             // Pago dividido (2c): SaleService valida que las formas sumen lo que
             // se factura y deja «mixto» si son varias.
             boolean dividido = req.payments() != null && !req.payments().isEmpty();
-            venta = saleService.create(new SaleDtos.Request(null, "FACT", null, null, null, factura.clientId(), null,
+            venta = saleService.createInterna(new SaleDtos.Request(null, "FACT", null, null, null, factura.clientId(), null,
                     actor.userId(), caja.getId(), dividido ? null : CajaRules.pago(req.paymentMethod()), "paid", false,
-                    null, null, null, renglones, dividido ? req.payments() : null));
+                    null, null, null, renglones, dividido ? req.payments() : null, null, null));
             pago = venta.paymentMethod();
         }
 

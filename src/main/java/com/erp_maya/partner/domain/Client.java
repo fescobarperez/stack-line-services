@@ -11,6 +11,7 @@ import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 
 /** Cliente (a quien vende la empresa). */
 @Entity
@@ -53,6 +54,12 @@ public class Client {
     private BigDecimal openingBalance = BigDecimal.ZERO;
 
     private String status;
+
+    /** Notas internas: no salen en ningún documento. */
+    private String notes;
+
+    @Column(name = "birth_date")
+    private LocalDate birthDate;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
@@ -97,4 +104,12 @@ public class Client {
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
+
+    public String getNotes() { return notes; }
+    public void setNotes(String notes) { this.notes = notes; }
+
+    public LocalDate getBirthDate() { return birthDate; }
+    public void setBirthDate(LocalDate birthDate) { this.birthDate = birthDate; }
+
+    public Instant getCreatedAt() { return createdAt; }
 }

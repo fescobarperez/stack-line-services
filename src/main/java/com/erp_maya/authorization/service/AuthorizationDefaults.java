@@ -51,6 +51,9 @@ public class AuthorizationDefaults {
             new Tipo("project_overbill", "Facturación sobre contrato",
                     "Emitir un documento que lleva lo facturado por encima del monto contratado del proyecto.",
                     "both", List.of(new Banda("percent", "100", null, "gerente"))),
+            new Tipo("credit_limit", "Venta sobre el límite de crédito",
+                    "Una venta al crédito que deja al cliente debiendo más que su límite. Los clientes con límite en cero no la piden.",
+                    "both", List.of(new Banda("percent", "100", null, "supervisor"))),
             new Tipo("tino_operation", "Operación de TINO sobre su tope",
                     "Un cobro, pago u otra operación que TINO dejó lista y que supera el tope que tiene concedido. Quien la pidió la registra cuando un superior la aprueba.",
                     "tray", List.of(new Banda("percent", "100", null, "supervisor"))));

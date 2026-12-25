@@ -8,8 +8,10 @@ import com.erp_maya.lead.repository.LeadRepository;
 import com.erp_maya.mail.domain.CompanyMailSettings;
 import com.erp_maya.mail.service.MailService;
 import com.erp_maya.mail.service.MailSettingsService;
+import com.erp_maya.partner.repository.ClientRepository;
 import com.erp_maya.settings.domain.CompanySetting;
 import com.erp_maya.settings.repository.CompanySettingRepository;
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.Pageable;
 import jakarta.inject.Singleton;
@@ -50,10 +52,12 @@ public class LeadService {
     private final CompanySettingRepository settings;
     private final MailSettingsService mailSettings;
     private final MailService mail;
+    private final ClientRepository clients;
     private final TenantContext tenant;
 
     public LeadService(LeadRepository leads, CompanySettingRepository settings, MailSettingsService mailSettings,
-                       MailService mail, TenantContext tenant) {
+                       MailService mail, ClientRepository clients, TenantContext tenant) {
+        this.clients = clients;
         this.leads = leads;
         this.settings = settings;
         this.mailSettings = mailSettings;
@@ -118,19 +122,26 @@ public class LeadService {
     public Page<LeadDtos.Response> list(String status, Pageable pageable) {
         Long companyId = tenant.getCompanyId();
         Page<Lead> page = status == null || status.isBlank()
-                ? leads.findByCompanyIdOrderByCreatedAtDesc(companyId, pageable)
-                : leads.findByCompanyIdAndStatusOrderByCreatedAtDesc(companyId, status.trim(), pageable);
+                ? leads.findByCompanyIdOrderByCreatedAtDescAndIdDesc(companyId, pageable)
+                : leads.findByCompanyIdAndStatusOrderByCreatedAtDescAndIdDesc(companyId, status.trim(), pageable);
         return page.map(l -> response(l, false));
     }
 
     @Transactional
-    public LeadDtos.Response updateStatus(Long id, String status) {
+    public LeadDtos.Response updateStatus(Long id, String status, @Nullable Long clientId) {
         String s = status == null ? "" : status.trim().toLowerCase(Locale.ROOT);
         if (!STATUSES.contains(s)) {
             throw new IllegalStateException("Estado no válido: " + status);
         }
         Lead l = leads.findByIdAndCompanyId(id, tenant.getCompanyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Prospecto no encontrado"));
+        if (clientId != null) {
+            if (!s.equals("convertido")) {
+                throw new IllegalStateException("Solo un prospecto convertido se liga a un cliente.");
+            }
+            l.setClient(clients.findByIdAndCompanyId(clientId, tenant.getCompanyId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Cliente " + clientId + " no encontrado")));
+        }
         l.setStatus(s);
         l.setUpdatedAt(Instant.now());
         leads.update(l);
@@ -213,6 +224,7 @@ public class LeadService {
     private static LeadDtos.Response response(Lead l, boolean notified) {
         return new LeadDtos.Response(l.getId(), l.getSource(), l.getName(), l.getCompanyName(), l.getPhone(),
                 l.getEmail(), l.getInterest(), l.getMessage(), l.isWantsDemo(), l.getStatus(), l.getCreatedAt(),
-                l.getUpdatedAt(), notified);
+                l.getUpdatedAt(), notified, l.getClient() != null ? l.getClient().getId() : null,
+                l.getClient() != null ? l.getClient().getName() : null);
     }
 }

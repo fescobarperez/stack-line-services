@@ -25,7 +25,7 @@ import java.util.stream.Collectors;
 
 /**
  * Antigüedad de saldos (CxC aging): trata cada venta a crédito como un documento por
- * cobrar. Vencimiento = fecha de venta + términos del cliente; saldo = total −
+ * cobrar. El vencimiento es el que quedó fijo en la venta (121); saldo = total −
  * notas de crédito − abonos. Lo que pase de ahí no se pierde: queda como saldo a
  * favor del cliente, y así el neto cuadra con v_client_balance.
  */
@@ -110,7 +110,6 @@ public class ReceivableAgingService {
             String clientName = (String) r[3];
             LocalDate saleDate = ((Instant) r[4]).atZone(ZONE).toLocalDate();
             BigDecimal amount = bd(r[5]);
-            int terms = r[6] != null ? ((Number) r[6]).intValue() : 0;
 
             BigDecimal paid = paidBySale.getOrDefault(saleId, BigDecimal.ZERO);
             BigDecimal credited = creditedBySale.getOrDefault(saleId, BigDecimal.ZERO);
@@ -121,7 +120,7 @@ public class ReceivableAgingService {
                 continue;
             }
 
-            LocalDate dueDate = saleDate.plusDays(terms);
+            LocalDate dueDate = r[6] != null ? (LocalDate) r[6] : saleDate;
             long daysOverdue = ChronoUnit.DAYS.between(dueDate, today);
             String bucket = bucketOf(daysOverdue);
 

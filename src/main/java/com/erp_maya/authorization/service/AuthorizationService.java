@@ -42,6 +42,7 @@ public class AuthorizationService {
     private static final String PENDING = "pending";
     private static final Set<String> RESUELTAS = Set.of("approved", "rejected", "cancelled");
     private static final int MAXIMO_POR_PAGINA = 100;
+    private static final BigDecimal PORCENTAJE_MAXIMO = new BigDecimal("999.999");
 
     private final Types types;
     private final Rules rules;
@@ -125,7 +126,7 @@ public class AuthorizationService {
         r.setBranchId(req.branchId());
         r.setAmount(req.amount());
         r.setCurrency(req.currency());
-        r.setPercent(req.percent());
+        r.setPercent(guardable(req.percent()));
         r.setPayload(req.payload() != null ? req.payload() : "{}");
         r.setReference(req.reference());
         r.setStatus(PENDING);
@@ -346,8 +347,13 @@ public class AuthorizationService {
                     r.getAmount(), r.getCurrency(), r.getPercent(), r.getPayload(),
                     r.getStatus(), r.getResolutionMode(), r.getReference(),
                     level != null ? level.getId() : null, level != null ? level.getName() : null,
-                    r.getCreatedAt(), r.getResolvedAt(), decisiones);
+                    r.getCreatedAt(), r.getResolvedAt(), decisiones, r.getUsedAt(), r.getUsedFor());
         }).toList();
+    }
+
+    /** La columna llega a 999.999 %: de ahí en adelante solo se sabe que es más. */
+    static BigDecimal guardable(BigDecimal porcentaje) {
+        return porcentaje == null ? null : porcentaje.min(PORCENTAJE_MAXIMO);
     }
 
     private static String nombre(Map<Long, User> usuarios, Long id) {

@@ -7,6 +7,7 @@ import com.erp_maya.common.TenantContext;
 import com.erp_maya.fel.dto.FelDtos;
 import com.erp_maya.fel.service.FelService;
 import com.erp_maya.inventory.service.StockService;
+import com.erp_maya.loyalty.service.SaleLoyaltyService;
 import com.erp_maya.pos.domain.CashRegister;
 import com.erp_maya.pos.domain.Sale;
 import com.erp_maya.pos.domain.SaleItem;
@@ -53,6 +54,7 @@ import java.util.UUID;
  *   - Contabilidad: su partida, con la plantilla de pos.nota_credito.*.
  *   - Inventario: lo devuelto regresa a la sucursal y al lote del que salió.
  *   - Caja: si se devuelve efectivo, sale del turno abierto.
+ *   - Puntos: deshace los de la parte devuelta.
  *   - DTE: certifica la NCRE (simulado, como la factura).
  *
  * Los precios, el cliente y la tasa de IVA salen de la venta: ver
@@ -80,13 +82,15 @@ public class CreditNoteService {
     private final DocumentSequenceService sequences;
     private final PostingService posting;
     private final FelService fel;
+    private final SaleLoyaltyService loyalty;
     private final TenantContext tenant;
 
     public CreditNoteService(CreditNoteRepository notes, SaleRepository sales, PaymentRepository payments,
                              CashRegisterRepository registers, UserRepository users,
                              ProjectRepositories.Projects projects, StockService stockService,
                              DocumentSequenceService sequences, PostingService posting, FelService fel,
-                             TenantContext tenant) {
+                             SaleLoyaltyService loyalty, TenantContext tenant) {
+        this.loyalty = loyalty;
         this.notes = notes;
         this.sales = sales;
         this.payments = payments;
@@ -210,6 +214,7 @@ public class CreditNoteService {
         }
 
         contabilizar(doc, venta, nota, medio, aSaldo);
+        loyalty.acreditar(venta, doc, previo.acreditado().add(nota.total()));
 
         FelDtos.Response dte = fel.certify(new FelDtos.CertifyRequest(doc.getId(), doc.getDocType(), doc.getSeries()));
 
