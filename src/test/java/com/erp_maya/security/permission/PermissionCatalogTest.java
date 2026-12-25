@@ -110,6 +110,9 @@ class PermissionCatalogTest {
         assertEquals(Requirement.Kind.FREE, PermissionCatalog.requirementFor("GET", "/api/company/ai-limit").kind());
         assertEquals(Requirement.Kind.FREE, PermissionCatalog.requirementFor("GET", "/api/products/5").kind());
         assertEquals(Requirement.Kind.FREE, PermissionCatalog.requirementFor("POST", "/api/auth/login").kind());
+        assertEquals(Requirement.Kind.FREE, PermissionCatalog.requirementFor("GET", "/api/auth/company").kind());
+        assertEquals(Requirement.Kind.FREE, PermissionCatalog.requirementFor("POST", "/api/auth/password-reset").kind());
+        assertEquals(List.of("users|editar"), pide("POST", "/api/users/5/password-reset"));
         assertEquals(Requirement.Kind.FREE, PermissionCatalog.requirementFor("POST", "/api/audit-log").kind());
         assertEquals(Requirement.Kind.DELEGATED, PermissionCatalog.requirementFor("GET", "/api/salud/patients").kind());
         assertEquals(List.of("audit|ver"), pide("GET", "/api/audit-log"));

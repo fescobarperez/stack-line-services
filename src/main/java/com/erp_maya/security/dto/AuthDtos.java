@@ -1,5 +1,6 @@
 package com.erp_maya.security.dto;
 
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.serde.annotation.Serdeable;
 import jakarta.validation.constraints.NotBlank;
 
@@ -13,6 +14,17 @@ public final class AuthDtos {
     public record LoginRequest(@NotBlank String companyCode,
                                @NotBlank String email,
                                @NotBlank String password) {}
+
+    /** Lo que la pantalla de ingreso muestra al escribir el código. `environment` es nulo en producción. */
+    @Serdeable
+    public record CompanyPreview(String name, @Nullable String environment) {}
+
+    @Serdeable
+    public record PasswordResetRequest(@NotBlank String companyCode, @NotBlank String email) {}
+
+    /** `byEmail` falso: la empresa no tiene correo configurado y el enlace lo da un administrador. */
+    @Serdeable
+    public record PasswordResetResponse(boolean byEmail) {}
 
     @Serdeable
     /** `enabledModules`: lo que el plan de la empresa incluye; la app oculta el resto. */

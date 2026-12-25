@@ -15,6 +15,14 @@ class InvitationServiceTest {
 
     private static final Instant AHORA = Instant.parse("2026-10-15T12:00:00Z");
 
+    /** Un enlace para recuperar no activa a un invitado, ni al revés. */
+    @Test
+    void cadaEnlaceLeSirveAQuienLeToca() {
+        assertEquals("invited", ActivationService.statusFor(UserInvitation.ACTIVATION));
+        assertEquals("active", ActivationService.statusFor(UserInvitation.RESET));
+        assertEquals(UserInvitation.ACTIVATION, new UserInvitation().getKind());
+    }
+
     @Test
     void elTokenEsLargoYNoSeRepite() {
         String a = InvitationService.newToken();

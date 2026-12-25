@@ -99,7 +99,16 @@ public class MailService {
      */
     public Resultado enviar(String para, String asunto, String cuerpoHtml,
                             byte[] adjunto, String nombreAdjunto) {
-        Long companyId = tenant.getCompanyId();
+        return enviarDe(tenant.getCompanyId(), para, asunto, cuerpoHtml, adjunto, nombreAdjunto);
+    }
+
+    /** Con el servidor de esa empresa, para lo que ocurre sin sesión: recuperar la contraseña. */
+    public Resultado enviarDe(Long companyId, String para, String asunto, String cuerpoHtml) {
+        return enviarDe(companyId, para, asunto, cuerpoHtml, null, null);
+    }
+
+    private Resultado enviarDe(Long companyId, String para, String asunto, String cuerpoHtml,
+                               byte[] adjunto, String nombreAdjunto) {
         CompanyMailSettings c = settings.raw(companyId);
         if (c == null || !Boolean.TRUE.equals(c.getEnabled())) {
             return new Resultado(false, "El correo saliente está desactivado en la configuración.");
@@ -143,7 +152,11 @@ public class MailService {
 
     /** ¿Puede el sistema enviar ahora mismo? Para decidir sin intentarlo. */
     public boolean activo() {
-        CompanyMailSettings c = settings.raw(tenant.getCompanyId());
+        return activo(tenant.getCompanyId());
+    }
+
+    public boolean activo(Long companyId) {
+        CompanyMailSettings c = settings.raw(companyId);
         return c != null && Boolean.TRUE.equals(c.getEnabled())
                 && !esVacio(c.getHost()) && !esVacio(c.getFromEmail());
     }

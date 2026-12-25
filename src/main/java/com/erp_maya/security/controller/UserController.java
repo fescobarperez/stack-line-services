@@ -1,7 +1,11 @@
 package com.erp_maya.security.controller;
 
+import com.erp_maya.platform.service.InvitationService;
 import com.erp_maya.security.dto.UserDtos;
+import com.erp_maya.security.service.PasswordResetService;
 import com.erp_maya.security.service.UserService;
+import io.micronaut.core.annotation.Nullable;
+import io.micronaut.security.authentication.Authentication;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.annotation.Body;
 import io.micronaut.http.annotation.Controller;
@@ -18,9 +22,11 @@ import java.util.List;
 public class UserController {
 
     private final UserService service;
+    private final PasswordResetService passwords;
 
-    public UserController(UserService service) {
+    public UserController(UserService service, PasswordResetService passwords) {
         this.service = service;
+        this.passwords = passwords;
     }
 
     @Get
@@ -44,9 +50,20 @@ public class UserController {
         return service.update(id, request);
     }
 
+    /** Enlace de un solo uso para que ese usuario cambie su contraseña. Se muestra una vez. */
+    @Post("/{id}/password-reset")
+    public InvitationService.Invitation passwordReset(Long id, @Nullable Authentication authentication) {
+        return passwords.link(id, userId(authentication));
+    }
+
     @Delete("/{id}")
     @Status(HttpStatus.NO_CONTENT)
     public void delete(Long id) {
         service.delete(id);
+    }
+
+    private static Long userId(@Nullable Authentication authentication) {
+        Object uid = authentication == null ? null : authentication.getAttributes().get("userId");
+        return uid instanceof Number n ? n.longValue() : null;
     }
 }

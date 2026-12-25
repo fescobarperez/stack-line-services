@@ -5,6 +5,7 @@ import com.erp_maya.platform.repository.UserInvitationRepository;
 import io.micronaut.context.annotation.Value;
 import io.micronaut.serde.annotation.Serdeable;
 import jakarta.inject.Singleton;
+import jakarta.transaction.Transactional;
 import org.slf4j.LoggerFactory;
 
 import java.nio.charset.StandardCharsets;
@@ -17,9 +18,10 @@ import java.util.Base64;
 import java.util.HexFormat;
 
 /**
- * Enlaces de activación de cuenta. El token (32 bytes al azar) solo viaja en
- * la URL que se muestra una vez en la consola; la base guarda su SHA-256. Uno
- * nuevo revoca los anteriores del mismo usuario.
+ * Enlaces de un solo uso para definir la contraseña: activar la cuenta o
+ * recuperarla. El token (32 bytes al azar) solo viaja en la URL, que se muestra
+ * una vez o se manda por correo; la base guarda su SHA-256. Uno nuevo revoca los
+ * anteriores del mismo usuario.
  */
 @Singleton
 public class InvitationService {
@@ -62,8 +64,18 @@ public class InvitationService {
         }
     }
 
-    /** Crea un enlace nuevo para el usuario y revoca los anteriores. Va dentro de la transacción de quien llama. */
+    /** Enlace de activación para un usuario invitado. Va dentro de la transacción de quien llama. */
     public Invitation issue(Long userId, Long companyId, String email, String createdBy) {
+        return issue(userId, companyId, email, createdBy, UserInvitation.ACTIVATION, VIGENCIA);
+    }
+
+    /** Enlace para que un usuario activo cambie la contraseña que olvidó. */
+    @Transactional
+    public Invitation issueReset(Long userId, Long companyId, String email, String createdBy, Duration validity) {
+        return issue(userId, companyId, email, createdBy, UserInvitation.RESET, validity);
+    }
+
+    private Invitation issue(Long userId, Long companyId, String email, String createdBy, String kind, Duration validity) {
         Instant now = Instant.now();
         for (UserInvitation prev : invitations.findByUserId(userId)) {
             if (prev.getUsedAt() == null && prev.getRevokedAt() == null) {
@@ -75,8 +87,9 @@ public class InvitationService {
         UserInvitation inv = new UserInvitation();
         inv.setUserId(userId);
         inv.setCompanyId(companyId);
+        inv.setKind(kind);
         inv.setTokenHash(hash(token));
-        inv.setExpiresAt(now.plus(VIGENCIA));
+        inv.setExpiresAt(now.plus(validity));
         inv.setCreatedBy(createdBy);
         invitations.save(inv);
         String sep = activationUrl.contains("?") ? "&" : "?";

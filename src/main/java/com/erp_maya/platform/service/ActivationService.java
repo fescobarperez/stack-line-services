@@ -1,5 +1,6 @@
 package com.erp_maya.platform.service;
 
+import com.erp_maya.audit.repository.AuditLogRepository;
 import com.erp_maya.company.domain.Company;
 import com.erp_maya.company.repository.CompanyRepository;
 import com.erp_maya.platform.domain.UserInvitation;
@@ -8,6 +9,7 @@ import com.erp_maya.platform.security.PlatformException;
 import com.erp_maya.security.domain.User;
 import com.erp_maya.security.repository.UserRepository;
 import com.erp_maya.security.service.PasswordEncoder;
+import com.erp_maya.security.service.PasswordResetAudit;
 import io.micronaut.core.annotation.Nullable;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.serde.annotation.Serdeable;
@@ -18,8 +20,9 @@ import java.time.Instant;
 import java.util.Map;
 
 /**
- * El usuario invitado abre el enlace de la consola en la app, ve a qué empresa
- * entra y define su contraseña. El enlace sirve una sola vez.
+ * El usuario abre su enlace en la app, ve a qué empresa entra y define su
+ * contraseña: la primera (invitado) o una nueva porque olvidó la anterior. El
+ * enlace sirve una sola vez.
  */
 @Singleton
 public class ActivationService {
@@ -30,17 +33,21 @@ public class ActivationService {
     private final UserRepository users;
     private final CompanyRepository companies;
     private final PasswordEncoder passwordEncoder;
+    private final AuditLogRepository audit;
 
     public ActivationService(UserInvitationRepository invitations, UserRepository users,
-                             CompanyRepository companies, PasswordEncoder passwordEncoder) {
+                             CompanyRepository companies, PasswordEncoder passwordEncoder,
+                             AuditLogRepository audit) {
+        this.audit = audit;
         this.invitations = invitations;
         this.users = users;
         this.companies = companies;
         this.passwordEncoder = passwordEncoder;
     }
 
+    /** `kind`: activation o reset, para que la pantalla diga lo que toca. */
     @Serdeable
-    public record ActivationInfo(String name, String email, String companyName, String companyCode) {}
+    public record ActivationInfo(String kind, String name, String email, String companyName, String companyCode) {}
 
     @Serdeable
     public record ActivateRequest(@Nullable String token, @Nullable String password) {}
@@ -53,8 +60,7 @@ public class ActivationService {
 
     @Transactional
     public ActivationInfo info(@Nullable String token) {
-        Valida v = validar(token);
-        return new ActivationInfo(v.user().getName(), v.user().getEmail(), v.company().getName(), v.company().getCode());
+        return info(validar(token));
     }
 
     @Transactional
@@ -70,7 +76,31 @@ public class ActivationService {
         users.update(u);
         v.invitation().setUsedAt(Instant.now());
         invitations.update(v.invitation());
-        return new ActivationInfo(u.getName(), u.getEmail(), v.company().getName(), v.company().getCode());
+        if (reset(v.invitation())) {
+            audit.save(PasswordResetAudit.entry(u, u, "password_changed", "info",
+                    "Cambió su contraseña con un enlace de recuperación"));
+        }
+        return info(v);
+    }
+
+    private static ActivationInfo info(Valida v) {
+        return new ActivationInfo(v.invitation().getKind(), v.user().getName(), v.user().getEmail(),
+                v.company().getName(), v.company().getCode());
+    }
+
+    private static boolean reset(@Nullable UserInvitation inv) {
+        return inv != null && UserInvitation.RESET.equals(inv.getKind());
+    }
+
+    /** A quién le sirve cada enlace: activar, a un invitado; recuperar, a quien sigue activo. */
+    static String statusFor(String kind) {
+        return UserInvitation.RESET.equals(kind) ? "active" : "invited";
+    }
+
+    private static PlatformException invalido(@Nullable UserInvitation inv) {
+        return new PlatformException(HttpStatus.GONE, "INVITATION_INVALID", reset(inv)
+                ? "El enlace ya no es válido. Pide uno nuevo en «¿Olvidaste tu contraseña?»."
+                : "El enlace ya no es válido. Pide uno nuevo al administrador de Stackline.", null);
     }
 
     private record Valida(UserInvitation invitation, User user, Company company) {}
@@ -80,13 +110,11 @@ public class ActivationService {
                 : invitations.findByTokenHash(InvitationService.hash(token)).orElse(null);
         // Un solo mensaje para «no existe», «vencido» o «ya usado»: no se distingue a quien prueba tokens.
         if (inv == null || !inv.usable(Instant.now())) {
-            throw new PlatformException(HttpStatus.GONE, "INVITATION_INVALID",
-                    "El enlace ya no es válido. Pide uno nuevo al administrador de Stackline.", null);
+            throw invalido(inv);
         }
         User u = users.findByIdAndCompanyId(inv.getUserId(), inv.getCompanyId())
-                .filter(x -> "invited".equals(x.getStatus()))
-                .orElseThrow(() -> new PlatformException(HttpStatus.GONE, "INVITATION_INVALID",
-                        "El enlace ya no es válido. Pide uno nuevo al administrador de Stackline.", null));
+                .filter(x -> statusFor(inv.getKind()).equals(x.getStatus()))
+                .orElseThrow(() -> invalido(inv));
         Company c = companies.findById(inv.getCompanyId()).orElseThrow();
         if (!CompanyRules.operates(c.getStatus())) {
             throw new PlatformException(HttpStatus.GONE, "COMPANY_DISABLED", "La empresa está suspendida. Contacta al administrador.", null);

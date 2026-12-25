@@ -10,10 +10,15 @@ import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.Instant;
 
-/** Enlace de activación de cuenta (user_invitations). Solo se guarda el hash del token. */
+/** Enlace de un solo uso para definir la contraseña (user_invitations). Solo se guarda el hash del token. */
 @Entity
 @Table(name = "user_invitations")
 public class UserInvitation {
+
+    /** Activar la cuenta: lo recibe un usuario invitado. */
+    public static final String ACTIVATION = "activation";
+    /** Recuperar la contraseña: lo recibe un usuario activo. */
+    public static final String RESET = "reset";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -24,6 +29,9 @@ public class UserInvitation {
 
     @Column(name = "company_id", nullable = false)
     private Long companyId;
+
+    @Column(nullable = false)
+    private String kind = ACTIVATION;
 
     @Column(name = "token_hash", nullable = false)
     private String tokenHash;
@@ -49,6 +57,8 @@ public class UserInvitation {
     public void setUserId(Long userId) { this.userId = userId; }
     public Long getCompanyId() { return companyId; }
     public void setCompanyId(Long companyId) { this.companyId = companyId; }
+    public String getKind() { return kind; }
+    public void setKind(String kind) { this.kind = kind; }
     public String getTokenHash() { return tokenHash; }
     public void setTokenHash(String tokenHash) { this.tokenHash = tokenHash; }
     public Instant getExpiresAt() { return expiresAt; }
