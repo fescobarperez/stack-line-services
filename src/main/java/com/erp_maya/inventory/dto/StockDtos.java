@@ -53,7 +53,7 @@ public final class StockDtos {
     public record AdjustmentRequest(@NotNull Long productId, @NotNull Long branchId,
                                     @NotNull BigDecimal quantity, String batch, String note,
                                     @Nullable LocalDate expiry, @Nullable Long lotId,
-                                    @Nullable Long locationId) {}
+                                    @Nullable Long locationId, @Nullable @Size(max = 20) String reason) {}
 
     /** Saldo de un lote en una sucursal y ubicación: una fila de la pestaña de lotes y vencimientos. */
     @Serdeable

@@ -32,6 +32,10 @@ public final class TemplateEvaluator {
      * Las líneas de la partida. La cuenta del documento gana sobre la fija; la
      * fija es el respaldo. Una línea sin ninguna de las dos es un error de
      * configuración y se dice cuál.
+     *
+     * Un monto negativo (la operación al revés: anular una nota, devolver lo
+     * vendido) se escribe en el otro lado, en positivo. El saldo es el mismo y el
+     * diario se lee como una partida normal, sin débitos negativos.
      */
     public static List<PostingService.Line> evaluate(List<LineSpec> lines, Context ctx) {
         List<PostingService.Line> out = new ArrayList<>();
@@ -46,10 +50,11 @@ public final class TemplateEvaluator {
                         + "y esta operación no trae ninguna. Ponle una cuenta de respaldo en "
                         + "Contabilidad → Partidas automáticas → Plantillas de partidas.");
             }
-            boolean debe = DEBIT.equals(l.side());
+            boolean debe = DEBIT.equals(l.side()) == (monto.signum() >= 0);
+            BigDecimal valor = monto.abs();
             out.add(new PostingService.Line(null, cuenta,
-                    debe ? monto : BigDecimal.ZERO,
-                    debe ? BigDecimal.ZERO : monto,
+                    debe ? valor : BigDecimal.ZERO,
+                    debe ? BigDecimal.ZERO : valor,
                     text(l.description(), ctx),
                     l.useCostCenter() ? ctx.costCenterId() : null));
         }

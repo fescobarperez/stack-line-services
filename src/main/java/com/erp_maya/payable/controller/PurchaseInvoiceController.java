@@ -38,6 +38,12 @@ public class PurchaseInvoiceController {
         return service.listInvoices(pageable);
     }
 
+    /** Lo que necesita la captura de una factura: órdenes por facturar, cuentas de gasto e IVA. */
+    @Get("/form")
+    public PayableDtos.InvoiceForm form() {
+        return service.invoiceForm();
+    }
+
     @Post
     @Status(HttpStatus.CREATED)
     public PayableDtos.InvoiceResponse create(@Valid @Body PayableDtos.InvoiceRequest request) {

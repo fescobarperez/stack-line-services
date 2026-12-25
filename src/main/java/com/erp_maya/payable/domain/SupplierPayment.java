@@ -48,6 +48,14 @@ public class SupplierPayment {
 
     private String notes;
 
+    /** La cuenta bancaria de la que salió el dinero; nula si salió de caja. */
+    @Column(name = "bank_account_id")
+    private Long bankAccountId;
+
+    /** El movimiento que dejó en esa cuenta. */
+    @Column(name = "bank_movement_id")
+    private Long bankMovementId;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
@@ -67,6 +75,10 @@ public class SupplierPayment {
     public BigDecimal getAmount() { return amount; }
     public void setAmount(BigDecimal amount) { this.amount = amount; }
 
+    public Long getBankAccountId() { return bankAccountId; }
+    public void setBankAccountId(Long bankAccountId) { this.bankAccountId = bankAccountId; }
+    public Long getBankMovementId() { return bankMovementId; }
+    public void setBankMovementId(Long bankMovementId) { this.bankMovementId = bankMovementId; }
     public LocalDate getPaymentDate() { return paymentDate; }
     public void setPaymentDate(LocalDate paymentDate) { this.paymentDate = paymentDate; }
 

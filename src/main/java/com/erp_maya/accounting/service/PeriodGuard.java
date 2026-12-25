@@ -52,6 +52,14 @@ public class PeriodGuard {
         return abierto(date, companyId, YearMonth.now(GUATEMALA).atEndOfMonth());
     }
 
+    /** ¿Se puede asentar con esa fecha? No crea nada ni bloquea el período. */
+    public boolean admits(LocalDate date, Long companyId) {
+        List<AccountingPeriod> todos = periods.findByCompanyIdOrderByStartDateDesc(companyId);
+        LocalDate cierre = lastClosed(todos);
+        return (cierre == null || date.isAfter(cierre))
+                && todos.stream().filter(p -> p.contains(date)).allMatch(AccountingPeriod::open);
+    }
+
     private AccountingPeriod abierto(LocalDate date, Long companyId, LocalDate ultimoDiaPorCrear) {
         List<AccountingPeriod> todos = periods.findByCompanyIdOrderByStartDateDesc(companyId);
         AccountingPeriod p = todos.stream().filter(x -> x.contains(date)).findFirst().orElse(null);

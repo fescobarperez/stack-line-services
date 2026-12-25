@@ -9,6 +9,7 @@ import com.erp_maya.common.TenantContext;
 import com.erp_maya.fel.dto.FelDtos;
 import com.erp_maya.fel.service.FelService;
 import com.erp_maya.inventory.domain.StockMovement;
+import com.erp_maya.inventory.service.InventoryPostingService;
 import com.erp_maya.inventory.service.StockService;
 import com.erp_maya.loyalty.service.SaleLoyaltyService;
 import com.erp_maya.marketing.repository.PromotionUsageRepository;
@@ -311,7 +312,7 @@ class CreditNoteFlowTest {
         }
     };
 
-    private final StockService existencias = new StockService(null, null, null, null, null, null, null, null, null, null) {
+    private final StockService existencias = new StockService(null, null, null, null, null, null, null, null, null, null, null) {
         @Override
         public List<StockMovement> returnToOrigin(Product p, Branch b, User u, String tipo, BigDecimal q, String refTipo,
                                                   String ref, Origin origen) {
@@ -341,6 +342,7 @@ class CreditNoteFlowTest {
         return new CreditNoteService(repoNotas(), repoVentas(),
                 repo(PaymentRepository.class, Map.of("paidForSale", a -> pagado.getOrDefault((Long) a[1], BigDecimal.ZERO))),
                 repoCajas(), repoUsuarios(), repo(ProjectRepositories.Projects.class, Map.of()), existencias,
+                new InventoryPostingService(contabilidad),
                 new DocumentSequenceService(null, null) {
                     @Override public String next(String tipo, String serie) { return String.format("NCR-%06d", notas.size() + 1); }
                 }, contabilidad, certificador, SIN_PUNTOS, EMPRESA_ACTUAL);
@@ -350,7 +352,7 @@ class CreditNoteFlowTest {
         ventas.values().stream().filter(s -> "NCRE".equals(s.getDocType())).forEach(s -> s.setCashRegister(turno));
         return new SaleVoidService(repoVentas(), repo(PaymentRepository.class, Map.of("existsBySaleIdAndCompanyId", a -> false)),
                 repo(PromotionUsageRepository.class, Map.of("deleteByCompanyIdAndSaleId", a -> 0L)), repoCajas(), repoUsuarios(),
-                existencias, repo(JournalEntryRepository.class, Map.of("findByCompanyIdAndSourceTypeAndSourceId", a -> {
+                existencias, new InventoryPostingService(contabilidad), repo(JournalEntryRepository.class, Map.of("findByCompanyIdAndSourceTypeAndSourceId", a -> {
                     JournalEntry e = new JournalEntry();
                     e.setStatus("posted");
                     return List.of(e);

@@ -1,18 +1,22 @@
 package com.erp_maya.purchasing.service;
 
+import com.erp_maya.accounting.service.PostingCase;
+import com.erp_maya.accounting.service.PostingService;
 import com.erp_maya.catalog.domain.Product;
 import com.erp_maya.catalog.repository.ProductRepository;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.company.repository.BranchRepository;
-import com.erp_maya.inventory.repository.ProductStockRepository;
-import com.erp_maya.inventory.domain.ProductStock;
+import com.erp_maya.inventory.domain.StockMovement;
 import com.erp_maya.inventory.service.StockService;
 import com.erp_maya.partner.repository.SupplierRepository;
 import com.erp_maya.purchasing.domain.PurchaseOrder;
 import com.erp_maya.purchasing.domain.PurchaseOrderItem;
 import com.erp_maya.purchasing.dto.PurchaseOrderDtos;
 import com.erp_maya.purchasing.repository.PurchaseOrderRepository;
+import com.erp_maya.security.domain.User;
+import com.erp_maya.security.repository.UserRepository;
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.Pageable;
 import jakarta.inject.Singleton;
@@ -21,6 +25,8 @@ import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -33,25 +39,27 @@ public class PurchaseOrderService {
     private final SupplierRepository suppliers;
     private final BranchRepository branches;
     private final StockService stockService;
-    private final ProductStockRepository stock;
+    private final UserRepository users;
+    private final PostingService posting;
     private final TenantContext tenant;
 
     public PurchaseOrderService(PurchaseOrderRepository orders, ProductRepository products,
                                 SupplierRepository suppliers, BranchRepository branches,
-                                StockService stockService, ProductStockRepository stock,
+                                StockService stockService, UserRepository users, PostingService posting,
                                 TenantContext tenant) {
-        this.stock = stock;
         this.orders = orders;
         this.products = products;
         this.suppliers = suppliers;
         this.branches = branches;
         this.stockService = stockService;
+        this.users = users;
+        this.posting = posting;
         this.tenant = tenant;
     }
 
     @Transactional
     public Page<PurchaseOrderDtos.Response> list(Pageable pageable) {
-        return orders.findByCompanyIdOrderByOrderDateDesc(tenant.getCompanyId(), pageable)
+        return orders.findByCompanyIdOrderByOrderDateDescAndIdDesc(tenant.getCompanyId(), pageable)
                 .map(PurchaseOrderService::toResponse);
     }
 
@@ -119,10 +127,19 @@ public class PurchaseOrderService {
         return toResponse(orders.update(po));
     }
 
-    /** Recibe la orden (total o parcial): entra stock al kardex y actualiza costos y estado. */
+    /**
+     * Recibe la orden (total o parcial): entra stock al kardex, actualiza costos y
+     * estado, y lleva la entrada a contabilidad.
+     */
     @Transactional
-    public PurchaseOrderDtos.Response receive(Long id, PurchaseOrderDtos.ReceiveRequest req) {
+    public PurchaseOrderDtos.Response receive(Long id, PurchaseOrderDtos.ReceiveRequest req, @Nullable Long userId) {
         PurchaseOrder po = find(id);
+        if ("cancelled".equals(po.getStatus())) {
+            throw new IllegalStateException("La orden " + po.getDocNumber() + " está cancelada: no puede recibir mercadería.");
+        }
+        User user = userId == null ? null : users.findByIdAndCompanyId(userId, tenant.getCompanyId()).orElse(null);
+        List<StockMovement> entradas = new ArrayList<>();
+        BigDecimal costo = BigDecimal.ZERO;
         Map<Long, BigDecimal> requested = new HashMap<>();
         Map<Long, List<PurchaseOrderDtos.ReceiptLot>> lotesPorRenglon = new HashMap<>();
         if (req != null && req.items() != null) {
@@ -153,10 +170,12 @@ public class PurchaseOrderService {
             BigDecimal costPerStockUnit = item.getUnitCost()
                     .divide(factor, 6, RoundingMode.HALF_UP);
 
-            // El promedio se calcula ANTES de mover el kardex: necesita la
-            // existencia previa a esta recepción.
-            if (product != null) {
-                product.setAvgCost(newAverageCost(product, qtyStock, costPerStockUnit));
+            // Lo que lleva existencias recalcula su promedio al moverse (StockService);
+            // lo demás solo recuerda lo que costó esta vez.
+            if (StockService.tracksStock(product)) {
+                costo = costo.add(delta.multiply(item.getUnitCost()));
+            } else if (product != null) {
+                product.setAvgCost(costPerStockUnit.setScale(4, RoundingMode.HALF_UP));
             }
             if (product != null && product.usesLots()) {
                 // Con lotes, lo que entra se reparte en los lotes que trae la factura.
@@ -173,13 +192,13 @@ public class PurchaseOrderService {
                             + delta.stripTrailingZeros().toPlainString() + ": deben coincidir, con cantidades mayores a cero.");
                 }
                 for (PurchaseOrderDtos.ReceiptLot l : lotes) {
-                    stockService.move(product, po.getBranch(), null, "reception", l.quantity().multiply(factor),
-                            "purchase", po.getDocNumber(),
-                            new StockService.LotRef(null, l.code(), l.expiry(), proveedor));
+                    entradas.addAll(stockService.move(product, po.getBranch(), user, "reception",
+                            l.quantity().multiply(factor), "purchase", po.getDocNumber(),
+                            new StockService.LotRef(null, l.code(), l.expiry(), proveedor), null, costPerStockUnit));
                 }
             } else {
-                stockService.applyMovement(product, po.getBranch(), null, "reception",
-                        qtyStock, "purchase", po.getDocNumber(), "");
+                entradas.addAll(stockService.move(product, po.getBranch(), user, "reception", qtyStock,
+                        "purchase", po.getDocNumber(), null, null, costPerStockUnit));
             }
             item.setQtyReceived(item.getQtyReceived().add(delta));
         }
@@ -189,33 +208,21 @@ public class PurchaseOrderService {
         boolean anyReceived = po.getItems().stream()
                 .anyMatch(i -> i.getQtyReceived().compareTo(BigDecimal.ZERO) > 0);
         po.setStatus(allReceived ? "received" : anyReceived ? "partial" : po.getStatus());
+        contabilizar(po, entradas, costo.setScale(2, RoundingMode.HALF_UP));
         return toResponse(orders.update(po));
     }
 
     /**
-     * Promedio móvil ponderado sobre la existencia previa.
-     *
-     * Antes esto era `setAvgCost(unitCost)`: el ÚLTIMO costo, sobrescrito en
-     * cada compra. Con eso, comprar 100 tornillos a Q0.25 y después 100 a
-     * Q0.30 dejaba los 164 restantes valuados a Q0.30 y le cargaba de más a
-     * cada proyecto que los consumiera. Es la cifra con la que
-     * ProjectService descarga el consumo de materia prima.
-     *
-     * Sin existencia previa —o con existencia negativa por un descuadre— el
-     * promedio es simplemente el costo de esta compra: promediar contra una
-     * base que no existe daría un número inventado.
+     * La mercadería entra al inventario contra la cuenta puente, que salda la
+     * factura del proveedor cuando llega (PayableService). El origen es el primer
+     * movimiento de esta recepción: una orden puede recibirse en varias partes.
      */
-    private BigDecimal newAverageCost(Product product, BigDecimal qtyIn, BigDecimal costIn) {
-        BigDecimal onHand = stock.findByCompanyIdAndProductId(tenant.getCompanyId(), product.getId())
-                .stream().map(ProductStock::getQuantity)
-                .filter(java.util.Objects::nonNull)
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal prevAvg = product.getAvgCost();
-        if (onHand.signum() <= 0 || prevAvg == null || prevAvg.signum() <= 0) {
-            return costIn.setScale(4, RoundingMode.HALF_UP);
-        }
-        return onHand.multiply(prevAvg).add(qtyIn.multiply(costIn))
-                .divide(onHand.add(qtyIn), 4, RoundingMode.HALF_UP);
+    private void contabilizar(PurchaseOrder po, List<StockMovement> entradas, BigDecimal costo) {
+        if (entradas.isEmpty() || costo.signum() == 0) return;
+        String proveedor = po.getSupplier() != null ? po.getSupplier().getName() : null;
+        posting.postCase(PostingCase.COMPRA_RECEPCION, "purchase_reception", entradas.get(0).getId(), LocalDate.now(),
+                "Entrada de mercadería " + po.getDocNumber() + (proveedor == null ? "" : " · " + proveedor),
+                po.getDocNumber(), proveedor, Map.of("costo", costo), null, null);
     }
 
     private PurchaseOrder find(Long id) {

@@ -6,6 +6,8 @@ import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.fel.dto.FelDtos;
 import com.erp_maya.fel.service.FelService;
+import com.erp_maya.inventory.domain.StockMovement;
+import com.erp_maya.inventory.service.InventoryPostingService;
 import com.erp_maya.inventory.service.StockService;
 import com.erp_maya.loyalty.service.SaleLoyaltyService;
 import com.erp_maya.pos.domain.CashRegister;
@@ -79,6 +81,7 @@ public class CreditNoteService {
     private final UserRepository users;
     private final ProjectRepositories.Projects projects;
     private final StockService stockService;
+    private final InventoryPostingService accounting;
     private final DocumentSequenceService sequences;
     private final PostingService posting;
     private final FelService fel;
@@ -88,6 +91,7 @@ public class CreditNoteService {
     public CreditNoteService(CreditNoteRepository notes, SaleRepository sales, PaymentRepository payments,
                              CashRegisterRepository registers, UserRepository users,
                              ProjectRepositories.Projects projects, StockService stockService,
+                             InventoryPostingService accounting,
                              DocumentSequenceService sequences, PostingService posting, FelService fel,
                              SaleLoyaltyService loyalty, TenantContext tenant) {
         this.loyalty = loyalty;
@@ -98,6 +102,7 @@ public class CreditNoteService {
         this.users = users;
         this.projects = projects;
         this.stockService = stockService;
+        this.accounting = accounting;
         this.sequences = sequences;
         this.posting = posting;
         this.fel = fel;
@@ -200,12 +205,13 @@ public class CreditNoteService {
 
         // Lo devuelto regresa a los lotes de los que salió la venta, menos lo
         // que ya regresó con notas anteriores. Un descuento no mueve bodega.
+        List<StockMovement> entradas = new ArrayList<>();
         for (SaleItem item : doc.getItems()) {
             if (item.getProduct() == null) continue;
-            stockService.returnToOrigin(item.getProduct(), venta.getBranch(), user, "return",
+            entradas.addAll(stockService.returnToOrigin(item.getProduct(), venta.getBranch(), user, "return",
                     item.getQuantity(), "credit_note", numero,
                     new StockService.Origin(venta.getBranch(), "sale", List.of(venta.getDocNumber()),
-                            "credit_note", previo.documentos()));
+                            "credit_note", previo.documentos())));
         }
 
         if (turno != null) {
@@ -214,6 +220,9 @@ public class CreditNoteService {
         }
 
         contabilizar(doc, venta, nota, medio, aSaldo);
+        accounting.costOfSale(InventoryPostingService.SALE, doc.getId(),
+                "Costo de lo devuelto en " + numero + " · " + venta.getDocNumber(), numero,
+                venta.getClient() != null ? venta.getClient().getName() : null, entradas, centroDeCosto(venta));
         loyalty.acreditar(venta, doc, previo.acreditado().add(nota.total()));
 
         FelDtos.Response dte = fel.certify(new FelDtos.CertifyRequest(doc.getId(), doc.getDocType(), doc.getSeries()));
@@ -456,12 +465,16 @@ public class CreditNoteService {
         Map<String, BigDecimal> montos = new HashMap<>(Map.of("total", nota.total(),
                 "base", nota.total().subtract(nota.iva()), "iva", nota.iva()));
         if (!aSaldo) montos.putAll(SalePaymentRules.porMedio(medio, nota.total()));
-        Long centro = venta.getProjectId() == null ? null
-                : projects.findById(venta.getProjectId()).map(Project::getCostCenterId).orElse(null);
         posting.postCase(aSaldo ? PostingCase.POS_NOTA_CREDITO_CREDITO : PostingCase.POS_NOTA_CREDITO_CONTADO,
                 "sale", doc.getId(), LocalDate.now(),
                 "Nota de crédito " + doc.getDocNumber() + " · " + venta.getDocNumber(), doc.getDocNumber(),
-                venta.getClient() != null ? venta.getClient().getName() : null, montos, null, centro);
+                venta.getClient() != null ? venta.getClient().getName() : null, montos, null, centroDeCosto(venta));
+    }
+
+    /** El centro de costo del proyecto de la venta, si tiene. */
+    private Long centroDeCosto(Sale venta) {
+        return venta.getProjectId() == null ? null
+                : projects.findById(venta.getProjectId()).map(Project::getCostCenterId).orElse(null);
     }
 
     private static CreditNoteDtos.Response toResponse(CreditNote n) {

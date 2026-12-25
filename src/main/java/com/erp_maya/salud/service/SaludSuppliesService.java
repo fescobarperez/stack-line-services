@@ -700,7 +700,8 @@ public class SaludSuppliesService {
             StockMovement m = muestra.get(e.getKey());
             StockLot l = m.getLot();
             stock.move(m.getProduct(), m.getBranch(), user, DEVOLUCION, e.getValue().negate(), REF_TYPE, ref,
-                    l == null ? null : new StockService.LotRef(l.getId(), l.getCode(), l.getExpiry()), m.getLocation());
+                    l == null ? null : new StockService.LotRef(l.getId(), l.getCode(), l.getExpiry()), m.getLocation(),
+                    m.getUnitCost());
         }
         entries.findByCompanyIdAndSourceTypeAndSourceId(a.getCompanyId(), SOURCE, a.getId()).stream()
                 .filter(e -> e.getReversesEntryId() == null && !"void".equals(e.getStatus()))

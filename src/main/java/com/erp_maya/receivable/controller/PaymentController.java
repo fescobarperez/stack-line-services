@@ -1,5 +1,6 @@
 package com.erp_maya.receivable.controller;
 
+import com.erp_maya.accounting.service.PostingCase;
 import com.erp_maya.receivable.dto.PaymentDtos;
 import com.erp_maya.receivable.service.PaymentService;
 import io.micronaut.core.annotation.Nullable;
@@ -26,6 +27,12 @@ public class PaymentController {
     @Get
     public Page<PaymentDtos.Response> list(@Nullable @QueryValue Long clientId, Pageable pageable) {
         return service.list(clientId, pageable);
+    }
+
+    /** A qué cuentas puede entrar un cobro: de banco y de caja. */
+    @Get("/accounts")
+    public PaymentDtos.Destinations accounts() {
+        return service.destinations(PostingCase.CXC_COBRO);
     }
 
     @Get("/{id}")

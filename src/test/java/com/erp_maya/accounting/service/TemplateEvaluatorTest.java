@@ -67,11 +67,14 @@ class TemplateEvaluatorTest {
     }
 
     @Test
-    void laNotaDeCreditoConMontosNegativosTambienCuadra() {
+    void losMontosNegativosVanAlOtroLadoEnPositivo() {
         var lineas = TemplateEvaluator.evaluate(specs(DefaultPostingTemplates.TEMPLATES.get(0)),
                 ctx(montos("total", "-112", "base", "-100", "iva", "-12"), null, null));
         assertEquals(0, TemplateEvaluator.difference(lineas).signum());
-        assertTrue(lineas.get(0).debit().signum() < 0);
+        assertEquals(0, lineas.get(0).debit().signum());
+        assertEquals(0, new BigDecimal("112").compareTo(lineas.get(0).credit()));
+        assertEquals(0, new BigDecimal("100").compareTo(lineas.get(1).debit()));
+        assertEquals(0, new BigDecimal("12").compareTo(lineas.get(2).debit()));
     }
 
     @Test
@@ -145,6 +148,10 @@ class TemplateEvaluatorTest {
             for (String k : c.example().keySet()) assertTrue(c.hasAmount(k), c + " ejemplo con monto ajeno " + k);
             if (c.hasAmount("total")) {
                 var e = c.example();
+                if (c == PostingCase.CXP_FACTURA) {
+                    assertEquals(0, e.get("total").compareTo(e.get("mercaderia").add(e.get("gasto")).add(e.get("iva"))));
+                    continue;
+                }
                 assertEquals(0, e.get("total").compareTo(e.get("base").add(e.get("iva"))), c.code());
             }
         }
@@ -171,10 +178,11 @@ class TemplateEvaluatorTest {
     @Test
     void laMigracionSiembraLoMismoQueJava() throws IOException {
         // Las plantillas por defecto se siembran en 095 (venta, cobro, proyecto), 097 (anulación),
-        // 101 (consumo de insumos en la cita) y 118 (nota de crédito).
+        // 101 (consumo de insumos en la cita), 118 (nota de crédito), 125 (inventario y compras) y 126 (cuadre de inventario).
         StringBuilder todo = new StringBuilder();
         for (String archivo : List.of("095_journal_templates.sql", "097_void_posting_templates.sql",
-                "101_salud_supplies.sql", "118_credit_note_documents.sql")) {
+                "101_salud_supplies.sql", "118_credit_note_documents.sql", "125_inventory_accounting.sql",
+                "126_inventory_check.sql")) {
             try (InputStream in = getClass().getResourceAsStream("/db/changelog/changes/" + archivo)) {
                 assertTrue(in != null, "no se encontró la migración " + archivo);
                 todo.append(new String(in.readAllBytes(), StandardCharsets.UTF_8)).append('\n');

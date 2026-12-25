@@ -20,6 +20,11 @@ import java.time.LocalDate;
 @Table(name = "bank_movements")
 public class BankMovement {
 
+    // Los tipos que registra el ERP por su cuenta. La pantalla los traduce y filtra
+    // por ellos (maya-ui, lib/movimientosBanco.js).
+    public static final String DEPOSITO = "deposito";
+    public static final String RETIRO = "retiro";
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

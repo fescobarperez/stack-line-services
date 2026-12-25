@@ -1,7 +1,9 @@
 package com.erp_maya.receivable.service;
 
+import com.erp_maya.accounting.service.CashAccountService;
 import com.erp_maya.accounting.service.PostingService;
 import com.erp_maya.accounting.service.PostingCase;
+import com.erp_maya.bank.domain.BankMovement;
 import com.erp_maya.bank.dto.BankDtos;
 import com.erp_maya.bank.service.BankService;
 import com.erp_maya.common.ResourceNotFoundException;
@@ -38,12 +40,14 @@ public class PaymentService {
     private final SaleRepository sales;
     private final DocumentSequenceService sequences;
     private final BankService banks;
+    private final CashAccountService cash;
     private final PostingService posting;
     private final TenantContext tenant;
 
     public PaymentService(PaymentRepository payments, ClientRepository clients,
                           SaleRepository sales, DocumentSequenceService sequences,
-                          BankService banks, PostingService posting, TenantContext tenant) {
+                          BankService banks, CashAccountService cash, PostingService posting, TenantContext tenant) {
+        this.cash = cash;
         this.posting = posting;
         this.sequences = sequences;
         this.banks = banks;
@@ -60,7 +64,7 @@ public class PaymentService {
             List<Payment> rows = payments.findByCompanyIdAndClientId(companyId, clientId);
             return Page.of(rows.stream().map(PaymentService::toResponse).toList(), pageable, (long) rows.size());
         }
-        return payments.findByCompanyIdOrderByPaymentDateDesc(companyId, pageable)
+        return payments.findByCompanyIdOrderByPaymentDateDescAndIdDesc(companyId, pageable)
                 .map(PaymentService::toResponse);
     }
 
@@ -68,6 +72,22 @@ public class PaymentService {
     public PaymentDtos.Response get(Long id) {
         return toResponse(payments.findByIdAndCompanyId(id, tenant.getCompanyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Pago " + id + " no encontrado")));
+    }
+
+    /** Cuentas de banco activas y, para el efectivo, las de caja de ese caso de uso. */
+    @Transactional
+    public PaymentDtos.Destinations destinations(PostingCase useCase) {
+        return new PaymentDtos.Destinations(
+                banks.list().stream().filter(b -> b.status() == null || "active".equals(b.status()))
+                        .map(b -> new PaymentDtos.Destination(b.id(), null, nombreDeBanco(b))).toList(),
+                cash.list(useCase).stream()
+                        .map(a -> new PaymentDtos.Destination(a.getId(), a.getCode(), a.getName())).toList());
+    }
+
+    private static String nombreDeBanco(BankDtos.AccountResponse b) {
+        String banco = b.bankName() != null && !b.bankName().isBlank() ? b.bankName() : b.accountCode();
+        String numero = b.accountNumber() != null && !b.accountNumber().isBlank() ? b.accountNumber() : b.alias();
+        return banco + (numero == null || numero.isBlank() ? "" : " · " + numero) + " (" + b.currency() + ")";
     }
 
     @Transactional
@@ -111,7 +131,7 @@ public class PaymentService {
         // anotarlo aparte, que es como los dos saldos terminan discrepando.
         if (needsBank) {
             var mov = banks.addMovement(req.bankAccountId(), new BankDtos.MovementRequest(
-                    req.amount(), "deposit",
+                    req.amount(), BankMovement.DEPOSITO,
                     "Cobro " + saved.getReceiptNumber() + " · " + client.getName(),
                     req.reference() != null && !req.reference().isBlank()
                             ? req.reference() : saved.getReceiptNumber(),
@@ -150,6 +170,7 @@ public class PaymentService {
         // cuenta contable de esa cuenta bancaria; en caja o cheque (el cheque
         // está en la gaveta hasta que alguien lo deposite), la caja que el
         // usuario eligió, o la de respaldo de la plantilla si no eligió ninguna.
+        if (p.getBankAccountId() == null) cash.require(PostingCase.CXC_COBRO, cashAccountId);
         Long documentAccountId = p.getBankAccountId() != null
                 ? cuentaContableDelBanco(p.getBankAccountId())
                 : cashAccountId;

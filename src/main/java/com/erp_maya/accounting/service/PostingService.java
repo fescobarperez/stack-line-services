@@ -111,15 +111,7 @@ public class PostingService {
     public JournalEntry postCase(PostingCase useCase, String sourceType, Long sourceId, LocalDate date,
                                  String description, String reference, String tercero,
                                  Map<String, BigDecimal> amounts, Long documentAccountId, Long costCenterId) {
-        Long companyId = tenant.getCompanyId();
-        PostingRule rule = rules.findByCompanyIdAndUseCase(companyId, useCase.code())
-                .filter(r -> Boolean.TRUE.equals(r.getActive()))
-                .orElseThrow(() -> sinPlantilla(useCase));
-        JournalTemplate tpl = rule.getTemplate();
-        if (!Boolean.TRUE.equals(tpl.getActive()) || !useCase.code().equals(tpl.getUseCase())) {
-            throw sinPlantilla(useCase);
-        }
-
+        JournalTemplate tpl = templateFor(useCase).orElseThrow(() -> new IllegalStateException(missingTemplate(useCase)));
         var ctx = new TemplateEvaluator.Context(amounts, documentAccountId, costCenterId,
                 description, reference, tercero);
         List<Line> lines = TemplateEvaluator.evaluate(specsOf(tpl), ctx);
@@ -135,6 +127,27 @@ public class PostingService {
                     round(diferencia).toPlainString()));
         }
         return write(sourceType, sourceId, date, description, reference, lines, tpl.getId(), tpl.getVersion());
+    }
+
+    /** La plantilla que la empresa le asoció a un caso de uso, si hay una activa. */
+    @Transactional
+    public Optional<JournalTemplate> templateFor(PostingCase useCase) {
+        return rules.findByCompanyIdAndUseCase(tenant.getCompanyId(), useCase.code())
+                .filter(r -> Boolean.TRUE.equals(r.getActive()))
+                .map(PostingRule::getTemplate)
+                .filter(t -> Boolean.TRUE.equals(t.getActive()) && useCase.code().equals(t.getUseCase()));
+    }
+
+    /**
+     * La fecha con que se asienta un documento ajeno, como la factura de un
+     * proveedor: la suya, o la de hoy si es futura o si su mes ya se cerró. Una
+     * factura que llega tarde se registra en el mes abierto, no se rechaza.
+     */
+    @Transactional
+    public LocalDate dateFor(LocalDate documentDate) {
+        LocalDate hoy = LocalDate.now(PeriodGuard.GUATEMALA);
+        return documentDate != null && !documentDate.isAfter(hoy)
+                && periods.admits(documentDate, tenant.getCompanyId()) ? documentDate : hoy;
     }
 
     /** Las líneas de una plantilla, en el formato que evalúa {@link TemplateEvaluator}. */
@@ -161,9 +174,10 @@ public class PostingService {
                 .map(Long::valueOf);
     }
 
-    private static IllegalStateException sinPlantilla(PostingCase useCase) {
-        return new IllegalStateException("No hay plantilla de partida asociada a «" + useCase.label()
-                + "». Asóciala en Contabilidad → Partidas automáticas → Asociación con casos de uso.");
+    /** Qué decir cuando un caso no tiene plantilla: cuál es y dónde se le asocia una. */
+    static String missingTemplate(PostingCase useCase) {
+        return "No hay plantilla de partida asociada a «" + useCase.label()
+                + "». Asóciala en Contabilidad → Partidas automáticas → Asociación con casos de uso.";
     }
 
     private JournalEntry write(String sourceType, Long sourceId, LocalDate date, String description,

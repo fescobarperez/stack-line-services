@@ -15,6 +15,11 @@ import com.erp_maya.stockcount.domain.StockCount;
 import com.erp_maya.stockcount.domain.StockCountItem;
 import com.erp_maya.stockcount.dto.StockCountDtos;
 import com.erp_maya.stockcount.repository.StockCountRepository;
+import com.erp_maya.inventory.domain.StockMovement;
+import com.erp_maya.inventory.service.InventoryPostingService;
+import com.erp_maya.security.domain.User;
+import com.erp_maya.security.repository.UserRepository;
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.Pageable;
 import jakarta.inject.Singleton;
@@ -23,6 +28,7 @@ import jakarta.transaction.Transactional;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,22 +44,27 @@ public class StockCountService {
     private final BranchRepository branches;
     private final CategoryRepository categories;
     private final StockService stockService;
+    private final InventoryPostingService accounting;
+    private final UserRepository users;
     private final TenantContext tenant;
 
     public StockCountService(StockCountRepository counts, ProductRepository products, ProductStockRepository stock,
-                             BranchRepository branches, CategoryRepository categories, StockService stockService, TenantContext tenant) {
+                             BranchRepository branches, CategoryRepository categories, StockService stockService,
+                             InventoryPostingService accounting, UserRepository users, TenantContext tenant) {
         this.counts = counts;
         this.products = products;
         this.stock = stock;
         this.branches = branches;
         this.categories = categories;
         this.stockService = stockService;
+        this.accounting = accounting;
+        this.users = users;
         this.tenant = tenant;
     }
 
     @Transactional
     public Page<StockCountDtos.Response> list(Pageable pageable) {
-        return counts.findByCompanyIdOrderByCountDateDesc(tenant.getCompanyId(), pageable)
+        return counts.findByCompanyIdOrderByCountDateDescAndIdDesc(tenant.getCompanyId(), pageable)
                 .map(StockCountService::toResponse);
     }
 
@@ -138,13 +149,18 @@ public class StockCountService {
         return toResponse(counts.update(count));
     }
 
-    /** Cierra el conteo (status=completed) y aplica el ajuste de inventario por cada diferencia. */
+    /**
+     * Cierra el conteo (status=completed), aplica el ajuste de inventario por cada
+     * diferencia y lleva a contabilidad lo que faltó y lo que sobró.
+     */
     @Transactional
-    public StockCountDtos.Response close(Long id) {
+    public StockCountDtos.Response close(Long id, @Nullable Long userId) {
         StockCount count = find(id);
         if ("completed".equals(count.getStatus())) {
             throw new IllegalStateException("El conteo ya está cerrado.");
         }
+        User user = userId == null ? null : users.findByIdAndCompanyId(userId, tenant.getCompanyId()).orElse(null);
+        List<StockMovement> ajustes = new ArrayList<>();
         for (StockCountItem item : count.getItems()) {
             BigDecimal diff = item.getDifference();
             // El conteo es por producto: un faltante sale de los lotes que vencen
@@ -155,10 +171,12 @@ public class StockCountService {
                         + "de entrada con su lote en Inventario y deja esa diferencia en cero antes de cerrar el conteo.");
             }
             if (diff != null && diff.compareTo(BigDecimal.ZERO) != 0) {
-                stockService.applyMovement(item.getProduct(), count.getBranch(), null, "adjustment",
-                        diff, "stock_count", count.getDocNumber(), "");
+                ajustes.addAll(stockService.move(item.getProduct(), count.getBranch(), user, "adjustment",
+                        diff, "stock_count", count.getDocNumber(), null));
             }
         }
+        accounting.difference("stock_count", count.getId(),
+                "Conteo físico " + count.getDocNumber() + " · " + count.getBranch().getName(), count.getDocNumber(), ajustes);
         count.setStatus("completed");
         return toResponse(counts.update(count));
     }

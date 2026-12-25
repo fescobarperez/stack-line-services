@@ -97,8 +97,12 @@ class AccountTreeRulesTest {
                 .toList();
         assertEquals(enJava.stream().sorted().toList(), enSql.stream().sorted().toList());
 
+        // Las de la 125 toman el primer código libre de cada empresa: ahí se reconocen por su clave.
+        String nuevas = migracion("125_inventory_accounting.sql");
         for (var a : DefaultPostingTemplates.ACCOUNTS) {
-            assertTrue(sql.contains("'" + a.code() + "'"), "ninguna migración considera la cuenta " + a.code());
+            assertTrue(sql.contains("'" + a.code() + "'")
+                            || nuevas.contains("'" + a.postingKey() + "'") && nuevas.contains("'" + a.name() + "'"),
+                    "ninguna migración considera la cuenta " + a.code());
         }
     }
 

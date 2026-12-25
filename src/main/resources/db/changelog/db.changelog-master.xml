@@ -154,6 +154,9 @@
     <include file="changes/122_loyalty_program.sql" relativeToChangelogFile="true"/>
     <include file="changes/123_lead_client.sql" relativeToChangelogFile="true"/>
     <include file="changes/124_authorization_use.sql" relativeToChangelogFile="true"/>
+    <include file="changes/125_inventory_accounting.sql" relativeToChangelogFile="true"/>
+    <include file="changes/126_inventory_check.sql" relativeToChangelogFile="true"/>
+    <include file="changes/127_bank_deposit_type.sql" relativeToChangelogFile="true"/>
 
     <!-- Catalog ingestion migrations keep their original paths because they
          may already be registered in the shared development database. -->

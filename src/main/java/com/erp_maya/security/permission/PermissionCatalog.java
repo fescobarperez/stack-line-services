@@ -174,7 +174,7 @@ public final class PermissionCatalog {
             recurso("/api/stock-counts", "stockcount").leen("inventory"),
             recurso("/api/transfers", "transfers").leen("inventory"),
             recurso("/api/purchase-orders", "purchases").leen("cxp", "projects", "inventory"),
-            recurso("/api/purchase-invoices", "purchases").leen("cxp"),
+            recurso("/api/purchase-invoices", "purchases").leen("cxp").crean("cxp"),
             recurso("/api/suppliers", "maintenance").lecturaLibre()
                     .administran("purchases")
                     .crean("rawmaterials", "projects|editar")

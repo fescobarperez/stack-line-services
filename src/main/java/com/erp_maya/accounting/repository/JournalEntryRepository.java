@@ -12,12 +12,15 @@ import java.util.Optional;
 @Repository
 public interface JournalEntryRepository extends JpaRepository<JournalEntry, Long> {
 
-    Page<JournalEntry> findByCompanyIdOrderByEntryDateDesc(Long companyId, Pageable pageable);
+    Page<JournalEntry> findByCompanyIdOrderByEntryDateDescAndIdDesc(Long companyId, Pageable pageable);
 
     Optional<JournalEntry> findByIdAndCompanyId(Long id, Long companyId);
 
     /** Las partidas que originó un documento (venta, cobro…). */
     java.util.List<JournalEntry> findByCompanyIdAndSourceTypeAndSourceId(Long companyId, String sourceType, Long sourceId);
+
+    /** La última partida que dejó un proceso, sin contar reversiones. */
+    Optional<JournalEntry> findFirstByCompanyIdAndSourceTypeAndReversesEntryIdIsNullOrderByIdDesc(Long companyId, String sourceType);
 
     /** Una plantilla que ya generó partidas no se borra: se desactiva. */
     boolean existsByTemplateId(Long templateId);

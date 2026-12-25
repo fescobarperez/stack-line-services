@@ -72,10 +72,76 @@ public enum PostingCase {
             null,
             ejemplo("total", "112.00", "base", "100.00", "iva", "12.00")),
 
+    /**
+     * Lo que costó lo vendido, con cada salida de bodega de la venta al costo
+     * promedio de ese momento. Va en su propia partida para no obligar a nadie a
+     * cambiar sus plantillas de venta. La anulación y la devolución usan esta
+     * misma plantilla con el monto en negativo y el costo con que salió.
+     */
+    POS_COSTO_VENTA("pos.costo_venta", "Costo de lo vendido", "Ventas",
+            List.of(new Amount("costo", "Costo de la mercadería")),
+            null,
+            ejemplo("costo", "100.00")),
+
     CXC_COBRO("cxc.cobro", "Cobro de cliente", "Cobros y pagos",
             List.of(new Amount("monto", "Monto cobrado")),
             "Caja o banco donde entró el dinero",
             ejemplo("monto", "100.00")),
+
+    CXP_PAGO("cxp.pago", "Pago a proveedor", "Cobros y pagos",
+            List.of(new Amount("monto", "Monto pagado")),
+            "Caja o banco de donde salió el dinero",
+            ejemplo("monto", "100.00")),
+
+    /**
+     * La recepción y la factura llegan en momentos distintos y a veces por
+     * montos distintos: la entrada a bodega queda contra una cuenta puente
+     * («Mercadería recibida por facturar») que la factura salda.
+     */
+    COMPRA_RECEPCION("compra.recepcion", "Entrada de mercadería por compra", "Compras",
+            List.of(new Amount("costo", "Costo de lo recibido")),
+            null,
+            ejemplo("costo", "100.00")),
+
+    /**
+     * Total = mercadería + gasto + IVA. «Mercadería» es la parte de la factura
+     * que corresponde a una orden de compra con existencias; «gasto», todo lo
+     * demás: servicios, fletes y la diferencia contra el precio de la orden.
+     */
+    CXP_FACTURA("cxp.factura", "Factura de proveedor", "Compras",
+            List.of(new Amount("total", "Total"), new Amount("iva", "IVA que se recupera"),
+                    new Amount("mercaderia", "Mercadería de una orden de compra"),
+                    new Amount("gasto", "Gasto: lo que no entra a bodega")),
+            "Cuenta del gasto elegida en la factura",
+            ejemplo("total", "112.00", "iva", "12.00", "mercaderia", "70.00", "gasto", "30.00")),
+
+    /**
+     * Ajustes manuales, conteos físicos y bajas de lotes. Un conteo puede traer
+     * las dos cosas a la vez: productos de menos y productos de más.
+     */
+    INVENTARIO_AJUSTE("inventario.ajuste", "Ajuste, conteo o baja de inventario", "Inventario",
+            List.of(new Amount("faltante", "Lo que salió: faltante, merma o vencido"),
+                    new Amount("sobrante", "Lo que entró: sobrante")),
+            null,
+            ejemplo("faltante", "100.00", "sobrante", "40.00")),
+
+    /**
+     * La existencia con la que arranca un producto. No es un sobrante: contra
+     * la cuenta de mermas aparecería como una ganancia que no existió.
+     */
+    INVENTARIO_INICIAL("inventario.inicial", "Existencia inicial", "Inventario",
+            List.of(new Amount("costo", "Costo de la existencia")),
+            null,
+            ejemplo("costo", "100.00")),
+
+    /**
+     * Iguala el inventario del libro con lo que vale la bodega. La diferencia es
+     * negativa cuando el libro tiene de más: la misma plantilla queda al revés.
+     */
+    INVENTARIO_CUADRE("inventario.cuadre", "Cuadre del inventario con la bodega", "Inventario",
+            List.of(new Amount("diferencia", "Bodega menos contabilidad")),
+            "Contrapartida elegida en el cuadre",
+            ejemplo("diferencia", "100.00")),
 
     PROYECTO_CONSUMO("proyecto.consumo", "Consumo de material en proyecto", "Proyectos",
             List.of(new Amount("costo", "Costo del material")),

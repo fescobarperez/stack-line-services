@@ -72,6 +72,10 @@ public class StockService {
     private static final Set<String> TIPOS_UBICACION = Set.of("consultorio", "bodega", "otro");
     private static final DateTimeFormatter DMY = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final int MAX_CODIGO = 40;
+    /** El motivo de un ajuste que no es una diferencia sino la existencia con la que arranca el producto. */
+    static final String EXISTENCIA_INICIAL = "inicial";
+    /** El origen, en contabilidad, de las partidas de ajustes y bajas: el id es el del primer movimiento. */
+    private static final String PARTIDA_AJUSTE = "stock_adjustment";
 
     /**
      * Lote pedido para un movimiento: uno existente (`lotId`) o un código, con
@@ -113,12 +117,13 @@ public class StockService {
     private final BranchRepository branches;
     private final UserRepository users;
     private final CompanySettingRepository settings;
+    private final InventoryPostingService accounting;
     private final TenantContext tenant;
 
     public StockService(ProductStockRepository stock, StockMovementRepository movements, StockLotRepository lots,
                         StockLocationRepository locations, ProductStockLevelRepository levels,
                         ProductRepository products, BranchRepository branches, UserRepository users,
-                        CompanySettingRepository settings, TenantContext tenant) {
+                        CompanySettingRepository settings, InventoryPostingService accounting, TenantContext tenant) {
         this.stock = stock;
         this.movements = movements;
         this.lots = lots;
@@ -128,6 +133,7 @@ public class StockService {
         this.branches = branches;
         this.users = users;
         this.settings = settings;
+        this.accounting = accounting;
         this.tenant = tenant;
     }
 
@@ -155,15 +161,15 @@ public class StockService {
             Instant desde = from == null ? Instant.EPOCH : from.atStartOfDay(GUATEMALA).toInstant();
             Instant hasta = to == null ? Instant.now() : to.plusDays(1).atStartOfDay(GUATEMALA).toInstant();
             Page<StockMovement> lapso = productId != null
-                    ? movements.findByCompanyIdAndProductIdAndCreatedAtGreaterThanEqualsAndCreatedAtLessThanOrderByCreatedAtDesc(
+                    ? movements.findByCompanyIdAndProductIdAndCreatedAtGreaterThanEqualsAndCreatedAtLessThanOrderByCreatedAtDescAndIdDesc(
                             companyId, productId, desde, hasta, pageable)
-                    : movements.findByCompanyIdAndCreatedAtGreaterThanEqualsAndCreatedAtLessThanOrderByCreatedAtDesc(
+                    : movements.findByCompanyIdAndCreatedAtGreaterThanEqualsAndCreatedAtLessThanOrderByCreatedAtDescAndIdDesc(
                             companyId, desde, hasta, pageable);
             return lapso.map(StockService::toMovement);
         }
         Page<StockMovement> page = (productId != null)
-                ? movements.findByCompanyIdAndProductIdOrderByCreatedAtDesc(companyId, productId, pageable)
-                : movements.findByCompanyIdOrderByCreatedAtDesc(companyId, pageable);
+                ? movements.findByCompanyIdAndProductIdOrderByCreatedAtDescAndIdDesc(companyId, productId, pageable)
+                : movements.findByCompanyIdOrderByCreatedAtDescAndIdDesc(companyId, pageable);
         return page.map(StockService::toMovement);
     }
 
@@ -303,8 +309,18 @@ public class StockService {
         // La nota va en la referencia, como antes; ref_id admite 40 caracteres.
         String ref = req.note() == null || req.note().isBlank() ? null
                 : req.note().length() > 40 ? req.note().substring(0, 40) : req.note();
+        boolean inicial = EXISTENCIA_INICIAL.equalsIgnoreCase(req.reason());
+        if (inicial && req.quantity().signum() < 0) {
+            throw new IllegalStateException("La existencia inicial es una entrada: la cantidad debe ser mayor que cero");
+        }
         List<StockMovement> hechos = move(product, branch, usuario(userId), "adjustment", req.quantity(),
                 "adjustment", ref, new LotRef(req.lotId(), req.batch(), req.expiry()), location);
+        String detalle = product.getName() + (ref == null ? "" : " · " + ref);
+        if (inicial) {
+            accounting.opening(PARTIDA_AJUSTE, hechos.get(0).getId(), "Existencia inicial de " + detalle, ref, hechos);
+        } else {
+            accounting.difference(PARTIDA_AJUSTE, hechos.get(0).getId(), "Ajuste de inventario de " + detalle, ref, hechos);
+        }
         // Una salida sin lote puede repartirse en varios; se devuelve el primero.
         return toMovement(hechos.get(0));
     }
@@ -333,7 +349,9 @@ public class StockService {
         String ref = req.note() == null || req.note().isBlank() ? l.getCode()
                 : req.note().length() > 40 ? req.note().substring(0, 40) : req.note();
         StockMovement m = post(product, branch, usuario(userId), "expiry_writeoff", cantidad.negate(),
-                "lot_writeoff", ref, l, l.getCode(), location);
+                "lot_writeoff", ref, l, l.getCode(), location, AverageCost.of(product));
+        accounting.difference(PARTIDA_AJUSTE, m.getId(), "Baja del lote " + l.getCode() + " de " + product.getName(),
+                l.getCode(), List.of(m));
         return toMovement(m);
     }
 
@@ -401,7 +419,7 @@ public class StockService {
         for (StockMovement s : salidas) {
             StockLot l = s.getLot();
             hechos.add(post(product, branch, user, "relocation", s.getQuantity().negate(), "relocation", ref,
-                    l, l != null ? l.getCode() : "", hacia));
+                    l, l != null ? l.getCode() : "", hacia, s.getUnitCost()));
         }
         return hechos.stream().map(StockService::toMovement).toList();
     }
@@ -559,23 +577,37 @@ public class StockService {
     public List<StockMovement> move(Product product, Branch branch, @Nullable User user, String type,
                                     BigDecimal qty, String refType, String refId, @Nullable LotRef lot,
                                     @Nullable StockLocation location) {
+        return move(product, branch, user, type, qty, refType, refId, lot, location, null);
+    }
+
+    /**
+     * Lo mismo, con un costo por unidad propio: el de una compra, o el que tenía
+     * lo que ahora regresa. Ese costo cambia el promedio del producto; sin él, el
+     * movimiento va al promedio de hoy y el promedio no cambia.
+     */
+    @Transactional
+    public List<StockMovement> move(Product product, Branch branch, @Nullable User user, String type,
+                                    BigDecimal qty, String refType, String refId, @Nullable LotRef lot,
+                                    @Nullable StockLocation location, @Nullable BigDecimal costoPropio) {
         if (!tracksStock(product) || qty == null || qty.signum() == 0) {
             return List.of();
         }
+        BigDecimal costo = costoPropio != null ? costoPropio : AverageCost.of(product);
+        if (costoPropio != null) promediar(product, qty, costoPropio);
         if (!product.usesLots()) {
             // Como siempre: el lote, si viene, es solo una etiqueta de la fila.
             String codigo = lot != null && lot.code() != null ? lot.code().trim() : "";
-            return List.of(post(product, branch, user, type, qty, refType, refId, null, codigo, location));
+            return List.of(post(product, branch, user, type, qty, refType, refId, null, codigo, location, costo));
         }
         if (qty.signum() > 0) {
             StockLot l = loteDeEntrada(product, lot);
-            return List.of(post(product, branch, user, type, qty, refType, refId, l, l.getCode(), location));
+            return List.of(post(product, branch, user, type, qty, refType, refId, l, l.getCode(), location, costo));
         }
         BigDecimal pedido = qty.negate();
         if (lot != null && !lot.vacio()) {
             StockLot l = loteExistente(product, lot);
             validarSalidaDeLote(product, branch, location, l, pedido);
-            return List.of(post(product, branch, user, type, qty, refType, refId, l, l.getCode(), location));
+            return List.of(post(product, branch, user, type, qty, refType, refId, l, l.getCode(), location, costo));
         }
         // FEFO: se arma el reparto completo antes de mover nada.
         LocalDate hoy = hoy();
@@ -602,10 +634,18 @@ public class StockService {
             BigDecimal toma = ps.getQuantity().min(falta);
             StockLot l = ps.getLot();
             hechos.add(post(product, branch, user, type, toma.negate(), refType, refId, l,
-                    l != null ? l.getCode() : ps.getBatch(), location));
+                    l != null ? l.getCode() : ps.getBatch(), location, costo));
             falta = falta.subtract(toma);
         }
         return hechos;
+    }
+
+    /** Deja el promedio como queda después de mover `qty` a ese costo. Se llama antes de mover. */
+    private void promediar(Product product, BigDecimal qty, BigDecimal costo) {
+        BigDecimal hay = stock.findByCompanyIdAndProductId(tenant.getCompanyId(), product.getId()).stream()
+                .map(ProductStock::getQuantity).filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        product.setAvgCost(AverageCost.next(hay, product.getAvgCost(), qty, costo));
     }
 
     /**
@@ -616,6 +656,10 @@ public class StockService {
      * Se reparte según lo que salió de cada lote con las referencias de
      * `origin`, menos lo que ya regresó por devoluciones anteriores. Si se
      * devuelve más de lo que salió, falla: no hay de qué lote sacar el dato.
+     *
+     * Regresa al costo con que salió. Si el original es anterior a la 125 y no lo
+     * tiene, el movimiento queda sin costo y no genera partida: la salida tampoco
+     * la generó.
      */
     @Transactional
     public List<StockMovement> returnToOrigin(Product product, Branch branch, @Nullable User user, String type,
@@ -623,21 +667,23 @@ public class StockService {
         if (!tracksStock(product) || qty == null || qty.signum() <= 0) {
             return List.of();
         }
-        if (!product.usesLots()) {
-            return List.of(post(product, branch, user, type, qty, refType, refId, null, "", null));
-        }
         Long companyId = tenant.getCompanyId();
+        List<StockMovement> salidas = origin.refIds().isEmpty() ? List.of()
+                : movements.porReferencia(companyId, product.getId(), origin.branch().getId(),
+                        origin.refType(), origin.refIds());
+        BigDecimal costo = costoDeSalida(salidas);
+        if (costo != null) promediar(product, qty, costo);
+        if (!product.usesLots()) {
+            return List.of(post(product, branch, user, type, qty, refType, refId, null, "", null, costo));
+        }
         // Lo que salió por lote (null = sin lote, existencia anterior a los lotes).
         Map<Long, BigDecimal> pendiente = new LinkedHashMap<>();
         Map<Long, StockLot> porId = new LinkedHashMap<>();
-        if (!origin.refIds().isEmpty()) {
-            for (StockMovement m : movements.porReferencia(companyId, product.getId(), origin.branch().getId(),
-                    origin.refType(), origin.refIds())) {
-                if (m.getLocation() != null) continue;   // solo la bodega
-                Long clave = m.getLot() != null ? m.getLot().getId() : null;
-                if (m.getLot() != null) porId.put(clave, m.getLot());
-                pendiente.merge(clave, m.getQuantity().negate(), BigDecimal::add);
-            }
+        for (StockMovement m : salidas) {
+            if (m.getLocation() != null) continue;   // solo la bodega
+            Long clave = m.getLot() != null ? m.getLot().getId() : null;
+            if (m.getLot() != null) porId.put(clave, m.getLot());
+            pendiente.merge(clave, m.getQuantity().negate(), BigDecimal::add);
         }
         if (origin.returnedRefType() != null && !origin.returnedRefIds().isEmpty()) {
             for (StockMovement m : movements.porReferencia(companyId, product.getId(), origin.branch().getId(),
@@ -666,24 +712,39 @@ public class StockService {
             if (e.getValue().signum() <= 0) continue;
             BigDecimal toma = e.getValue().min(falta);
             StockLot l = e.getKey() == null ? null : porId.get(e.getKey());
-            hechos.add(post(product, branch, user, type, toma, refType, refId, l, l == null ? "" : l.getCode(), null));
+            hechos.add(post(product, branch, user, type, toma, refType, refId, l, l == null ? "" : l.getCode(), null, costo));
             falta = falta.subtract(toma);
         }
         return hechos;
     }
 
+    /** El costo por unidad de lo que salió; ponderado, por si salió en varias partes. Nulo si no quedó registrado. */
+    static BigDecimal costoDeSalida(List<StockMovement> salidas) {
+        BigDecimal unidades = BigDecimal.ZERO;
+        BigDecimal valor = BigDecimal.ZERO;
+        for (StockMovement m : salidas) {
+            if (m.getUnitCost() == null || m.getQuantity().signum() >= 0) continue;
+            unidades = unidades.add(m.getQuantity());
+            valor = valor.add(m.getQuantity().multiply(m.getUnitCost()));
+        }
+        return unidades.signum() == 0 ? null : valor.divide(unidades, 6, java.math.RoundingMode.HALF_UP);
+    }
+
     /**
      * Deshace todo lo que se movió con una referencia: cada movimiento, con el
-     * signo contrario y en su mismo lote y ubicación. Si lo que hay que volver a
-     * sacar de un lote ya no está, falla y dice cuál.
+     * signo contrario, al mismo costo y en su mismo lote y ubicación. Si lo que hay
+     * que volver a sacar de un lote ya no está, falla y dice cuál.
      */
     @Transactional
     public List<StockMovement> undo(String refType, String refId, String type, @Nullable User user) {
         List<StockMovement> hechos = new ArrayList<>();
         for (StockMovement m : movements.deReferencia(tenant.getCompanyId(), refType, refId)) {
             LotRef lote = m.getLot() == null ? null : new LotRef(m.getLot().getId(), null, null);
-            hechos.addAll(move(m.getProduct(), m.getBranch(), user, type, m.getQuantity().negate(),
-                    refType, refId, lote, m.getLocation()));
+            List<StockMovement> vuelta = move(m.getProduct(), m.getBranch(), user, type, m.getQuantity().negate(),
+                    refType, refId, lote, m.getLocation(), m.getUnitCost());
+            // Lo que se movió sin costo, antes de la 125, se deshace igual: sin él.
+            if (m.getUnitCost() == null) vuelta.forEach(v -> v.setUnitCost(null));
+            hechos.addAll(vuelta);
         }
         return hechos;
     }
@@ -814,7 +875,7 @@ public class StockService {
     /** Escribe el movimiento y el saldo de la fila (producto, sucursal, ubicación, código de lote). Sin validar. */
     private StockMovement post(Product product, Branch branch, @Nullable User user, String type, BigDecimal qty,
                                String refType, String refId, @Nullable StockLot lot, String batch,
-                               @Nullable StockLocation location) {
+                               @Nullable StockLocation location, @Nullable BigDecimal unitCost) {
         Long companyId = tenant.getCompanyId();
 
         StockMovement m = new StockMovement();
@@ -824,6 +885,7 @@ public class StockService {
         m.setUser(user);
         m.setMovementType(type);
         m.setQuantity(qty);
+        m.setUnitCost(unitCost);
         m.setRefType(refType);
         m.setRefId(refId);
         m.setLot(lot);

@@ -14,16 +14,16 @@ import java.util.List;
 @Repository
 public interface StockMovementRepository extends JpaRepository<StockMovement, Long> {
 
-    Page<StockMovement> findByCompanyIdOrderByCreatedAtDesc(Long companyId, Pageable pageable);
+    Page<StockMovement> findByCompanyIdOrderByCreatedAtDescAndIdDesc(Long companyId, Pageable pageable);
 
-    Page<StockMovement> findByCompanyIdAndProductIdOrderByCreatedAtDesc(
+    Page<StockMovement> findByCompanyIdAndProductIdOrderByCreatedAtDescAndIdDesc(
             Long companyId, Long productId, Pageable pageable);
 
     /** Los de un lapso: desde `desde` (incluido) hasta `hasta` (sin incluir). */
-    Page<StockMovement> findByCompanyIdAndCreatedAtGreaterThanEqualsAndCreatedAtLessThanOrderByCreatedAtDesc(
+    Page<StockMovement> findByCompanyIdAndCreatedAtGreaterThanEqualsAndCreatedAtLessThanOrderByCreatedAtDescAndIdDesc(
             Long companyId, Instant desde, Instant hasta, Pageable pageable);
 
-    Page<StockMovement> findByCompanyIdAndProductIdAndCreatedAtGreaterThanEqualsAndCreatedAtLessThanOrderByCreatedAtDesc(
+    Page<StockMovement> findByCompanyIdAndProductIdAndCreatedAtGreaterThanEqualsAndCreatedAtLessThanOrderByCreatedAtDescAndIdDesc(
             Long companyId, Long productId, Instant desde, Instant hasta, Pageable pageable);
 
     /**

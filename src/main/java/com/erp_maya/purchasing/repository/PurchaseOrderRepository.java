@@ -11,7 +11,7 @@ import java.util.Optional;
 @Repository
 public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Long> {
 
-    Page<PurchaseOrder> findByCompanyIdOrderByOrderDateDesc(Long companyId, Pageable pageable);
+    Page<PurchaseOrder> findByCompanyIdOrderByOrderDateDescAndIdDesc(Long companyId, Pageable pageable);
 
     Optional<PurchaseOrder> findByIdAndCompanyId(Long id, Long companyId);
 

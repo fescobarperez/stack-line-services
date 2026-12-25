@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * El catálogo mínimo de cuentas y las plantillas con que nace cada empresa.
  *
- * Son las mismas definiciones que siembran las migraciones 095, 097, 118 y 119 para las
+ * Son las mismas definiciones que siembran las migraciones 095, 097, 118, 119 y 125 para las
  * empresas que ya existían: si cambia una, cambia la otra. Equivalen a lo que antes
  * estaba escrito en Java en cada módulo, así que una empresa nueva contabiliza
  * igual que las de siempre hasta que alguien cambie sus plantillas.
@@ -81,9 +81,11 @@ public final class DefaultPostingTemplates {
             new DefaultAccount("110401", "IVA credito fiscal", "debit", "posting.tax_credit"),
             new DefaultAccount("410101", "Ingresos por ventas", "credit", "posting.revenue"),
             new DefaultAccount("210101", "Proveedores", "credit", "posting.payable"),
+            new DefaultAccount("210102", "Mercadería recibida por facturar", "credit", "posting.goods_received"),
             new DefaultAccount("210201", "IVA debito fiscal", "credit", "posting.tax_payable"),
             new DefaultAccount("210301", "Anticipos de clientes", "credit", "posting.customer_advance"),
             new DefaultAccount("510101", "Costo de ventas", "debit", "posting.cost_of_sales"),
+            new DefaultAccount("510102", "Mermas y faltantes de inventario", "debit", "posting.shrinkage"),
             new DefaultAccount("310201", "Utilidades acumuladas", "credit", RESULT_ACCOUNT_KEY));
 
     private static final String D = TemplateEvaluator.DEBIT;
@@ -122,6 +124,39 @@ public final class DefaultPostingTemplates {
                     List.of(new DefaultLine(D, "410101", false, List.of("base"), "Devolución ingresos {ref}", true),
                             new DefaultLine(D, "210201", false, List.of("iva"), "Devolución IVA {ref}", true),
                             new DefaultLine(C, "110201", false, List.of("total"), "{descripcion}", true))),
+            new DefaultTemplate(PostingCase.POS_COSTO_VENTA, "Costo de lo vendido",
+                    "Lo vendido deja de ser inventario y pasa a costo. Al anular o devolver se registra al revés.",
+                    List.of(new DefaultLine(D, "510101", false, List.of("costo"), "Costo {ref}", true),
+                            new DefaultLine(C, "110301", false, List.of("costo"), "Salida de inventario {ref}", true))),
+            new DefaultTemplate(PostingCase.COMPRA_RECEPCION, "Entrada de mercadería por compra",
+                    "La mercadería entra al inventario; lo que se debe queda pendiente hasta que llegue la factura.",
+                    List.of(new DefaultLine(D, "110301", false, List.of("costo"), "{descripcion}", false),
+                            new DefaultLine(C, "210102", false, List.of("costo"), "{descripcion}", false))),
+            new DefaultTemplate(PostingCase.CXP_FACTURA, "Factura de proveedor",
+                    "Se le debe el total al proveedor: salda la mercadería ya recibida, separa el IVA que se recupera "
+                            + "y lo demás va al gasto elegido en la factura.",
+                    List.of(new DefaultLine(D, "210102", false, List.of("mercaderia"), "{descripcion}", false),
+                            new DefaultLine(D, "510101", true, List.of("gasto"), "{descripcion}", true),
+                            new DefaultLine(D, "110401", false, List.of("iva"), "IVA {ref}", false),
+                            new DefaultLine(C, "210101", false, List.of("total"), "{descripcion}", false))),
+            new DefaultTemplate(PostingCase.CXP_PAGO, "Pago a proveedor",
+                    "Baja lo que se le debe al proveedor y sale el dinero de la caja o el banco del pago.",
+                    List.of(new DefaultLine(D, "210101", false, List.of("monto"), "{descripcion}", false),
+                            new DefaultLine(C, "110101", true, List.of("monto"), "{descripcion}", false))),
+            new DefaultTemplate(PostingCase.INVENTARIO_AJUSTE, "Ajuste, conteo o baja de inventario",
+                    "Lo que falta sale del inventario a mermas; lo que sobra entra al inventario y baja las mermas.",
+                    List.of(new DefaultLine(D, "510102", false, List.of("faltante"), "{descripcion}", false),
+                            new DefaultLine(C, "110301", false, List.of("faltante"), "{descripcion}", false),
+                            new DefaultLine(D, "110301", false, List.of("sobrante"), "{descripcion}", false),
+                            new DefaultLine(C, "510102", false, List.of("sobrante"), "{descripcion}", false))),
+            new DefaultTemplate(PostingCase.INVENTARIO_INICIAL, "Existencia inicial",
+                    "La existencia con la que arranca un producto entra al inventario contra el patrimonio.",
+                    List.of(new DefaultLine(D, "110301", false, List.of("costo"), "{descripcion}", false),
+                            new DefaultLine(C, "310201", false, List.of("costo"), "{descripcion}", false))),
+            new DefaultTemplate(PostingCase.INVENTARIO_CUADRE, "Cuadre del inventario con la bodega",
+                    "Iguala el inventario de la contabilidad con lo que vale la bodega, contra la cuenta elegida en el cuadre.",
+                    List.of(new DefaultLine(D, "110301", false, List.of("diferencia"), "{descripcion}", false),
+                            new DefaultLine(C, "310201", true, List.of("diferencia"), "{descripcion}", false))),
             new DefaultTemplate(PostingCase.CXC_COBRO, "Cobro de cliente",
                     "El dinero entra a la caja o al banco del cobro y baja lo que debe el cliente.",
                     List.of(new DefaultLine(D, "110101", true, List.of("monto"), "{descripcion}", false),

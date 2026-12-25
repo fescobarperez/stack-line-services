@@ -7,6 +7,8 @@ import com.erp_maya.accounting.service.PostingService;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.fel.service.FelService;
+import com.erp_maya.inventory.domain.StockMovement;
+import com.erp_maya.inventory.service.InventoryPostingService;
 import com.erp_maya.inventory.service.StockService;
 import com.erp_maya.loyalty.service.SaleLoyaltyService;
 import com.erp_maya.marketing.repository.PromotionUsageRepository;
@@ -29,6 +31,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -64,6 +67,7 @@ public class SaleVoidService {
     private final CashRegisterRepository registers;
     private final UserRepository users;
     private final StockService stock;
+    private final InventoryPostingService accounting;
     private final JournalEntryRepository entries;
     private final PostingService posting;
     private final FelService fel;
@@ -74,6 +78,7 @@ public class SaleVoidService {
 
     public SaleVoidService(SaleRepository sales, PaymentRepository payments, PromotionUsageRepository promotionUsage,
                            CashRegisterRepository registers, UserRepository users, StockService stock,
+                           InventoryPostingService accounting,
                            JournalEntryRepository entries, PostingService posting, FelService fel,
                            CompanySettingRepository settings, CreditNoteRepository notes,
                            SaleLoyaltyService loyalty, TenantContext tenant) {
@@ -84,6 +89,7 @@ public class SaleVoidService {
         this.registers = registers;
         this.users = users;
         this.stock = stock;
+        this.accounting = accounting;
         this.entries = entries;
         this.posting = posting;
         this.fel = fel;
@@ -126,18 +132,19 @@ public class SaleVoidService {
         // bodega y el dinero vuelve a contar en el turno.
         boolean esNota = SaleService.resta(s);
         CreditNote nota = esNota ? notes.findByCompanyIdAndDocumentId(companyId, s.getId()).orElse(null) : null;
+        List<StockMovement> movidos = new ArrayList<>();
         if (esNota) {
-            stock.undo("credit_note", doc, "return_void", user);
-            stock.undo("sale", doc, "return_void", user);   // notas emitidas antes de la 118
+            movidos.addAll(stock.undo("credit_note", doc, "return_void", user));
+            movidos.addAll(stock.undo("sale", doc, "return_void", user));   // notas emitidas antes de la 118
         }
 
         // Inventario: el movimiento inverso del que hizo la venta (que restó la cantidad).
         for (SaleItem item : esNota ? List.<SaleItem>of() : s.getItems()) {
             if (item.getProduct() == null) continue;   // renglón de servicio
             // Regresa a los lotes de los que salió la venta (sin lotes, como siempre).
-            stock.returnToOrigin(item.getProduct(), s.getBranch(), user, "sale_void",
+            movidos.addAll(stock.returnToOrigin(item.getProduct(), s.getBranch(), user, "sale_void",
                     item.getQuantity(), "sale", doc,
-                    new StockService.Origin(s.getBranch(), "sale", List.of(doc)));
+                    new StockService.Origin(s.getBranch(), "sale", List.of(doc))));
         }
 
         // Caja: solo si el turno sigue abierto. Uno cerrado ya se arqueó y sus
@@ -164,21 +171,25 @@ public class SaleVoidService {
         JournalEntry original = entries.findByCompanyIdAndSourceTypeAndSourceId(companyId, "sale", s.getId()).stream()
                 .filter(e -> e.getReversesEntryId() == null && !"void".equalsIgnoreCase(e.getStatus()))
                 .findFirst().orElse(null);
+        Long centro = original == null ? null : original.getLines().stream()
+                .map(l -> l.getCostCenterId()).filter(c -> c != null).findFirst().orElse(null);
+        String cliente = s.getClient() != null ? s.getClient().getName() : null;
         if (original != null) {
             BigDecimal total = SaleService.signedOf(s);
             BigDecimal iva = s.getTax() != null ? s.getTax() : BigDecimal.ZERO;
             if (total.signum() < 0) iva = iva.negate();
-            Long centro = original.getLines().stream()
-                    .map(l -> l.getCostCenterId()).filter(c -> c != null).findFirst().orElse(null);
             String desc = "Anulación " + doc + ": " + (razon.length() > 120 ? razon.substring(0, 120) : razon);
             PostingCase caso = esNota
                     ? (s.isCredit() ? PostingCase.POS_NOTA_CREDITO_CREDITO : PostingCase.POS_NOTA_CREDITO_CONTADO)
                     : (s.isCredit() ? PostingCase.POS_ANULACION_CREDITO : PostingCase.POS_ANULACION_CONTADO);
             posting.postCase(caso,
-                    "sale_void", s.getId(), LocalDate.now(), desc, doc,
-                    s.getClient() != null ? s.getClient().getName() : null,
+                    "sale_void", s.getId(), LocalDate.now(), desc, doc, cliente,
                     montosAnulacion(s, total, iva), null, centro);
         }
+        // Y el costo de lo que volvió a la bodega (o volvió a salir, si era una nota),
+        // al mismo costo con que se movió. Si la venta es anterior a la 125 no lo tiene.
+        accounting.costOfSale(InventoryPostingService.SALE_VOID, s.getId(), "Costo de la anulación " + doc, doc, cliente,
+                movidos, centro);
 
         promotionUsage.deleteByCompanyIdAndSaleId(companyId, s.getId());
         loyalty.anular(s);

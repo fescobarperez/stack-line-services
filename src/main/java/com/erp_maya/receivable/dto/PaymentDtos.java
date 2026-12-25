@@ -1,11 +1,13 @@
 package com.erp_maya.receivable.dto;
 
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.serde.annotation.Serdeable;
 import jakarta.validation.constraints.NotNull;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 
 public final class PaymentDtos {
 
@@ -15,12 +17,23 @@ public final class PaymentDtos {
     /**
      * `bankAccountId` es obligatorio en transferencia y depósito; en los demás sobra.
      * `cashAccountId` es opcional: la cuenta de caja concreta a la que entra un
-     * cobro en efectivo o cheque. Si no viene, se usa la cuenta por defecto del
-     * rol posting.cash.
+     * cobro en efectivo o cheque. Si no viene, se usa la de la plantilla de
+     * Partidas automáticas.
      */
     public record Request(@NotNull Long clientId, Long saleId, Long projectId, @NotNull BigDecimal amount,
                           LocalDate paymentDate, String method, String reference, String notes,
                           Long bankAccountId, Long cashAccountId, Long quoteId) {}
+
+    /**
+     * Las cuentas para registrar un cobro, sin sus saldos: quien cobra desde
+     * Clientes no tiene por qué ver Bancos ni Contabilidad.
+     */
+    @Serdeable
+    public record Destinations(List<Destination> banks, List<Destination> cash) {}
+
+    /** `code` es el código contable; nulo en las de banco. */
+    @Serdeable
+    public record Destination(Long id, @Nullable String code, String name) {}
 
     @Serdeable
     public record Response(Long id, Long clientId, String clientName, Long saleId, Long projectId,

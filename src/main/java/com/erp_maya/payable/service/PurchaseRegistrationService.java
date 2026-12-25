@@ -169,20 +169,16 @@ public class PurchaseRegistrationService {
                         : List.of(new PurchaseOrderDtos.ReceiptLot(l.lot(), l.expiry(), it.qtyOrdered()));
                 recibir.add(new PurchaseOrderDtos.ReceiptItem(it.id(), it.qtyOrdered(), lotes));
             }
-            oc = orders.receive(oc.id(), new PurchaseOrderDtos.ReceiveRequest(recibir));
+            oc = orders.receive(oc.id(), new PurchaseOrderDtos.ReceiveRequest(recibir), userId);
         }
 
-        // 4. La factura por pagar, con su desglose.
-        PayableDtos.InvoiceResponse factura = payables.createInvoice(new PayableDtos.InvoiceRequest(
-                v.docNumber(), proveedor.getId(), oc != null ? oc.id() : null, null,
-                v.invoiceDate(), v.dueDate(), v.total()));
-        PurchaseInvoice inv = invoices.findByIdAndCompanyId(factura.id(), companyId)
-                .orElseThrow(() -> new ResourceNotFoundException("Factura " + factura.id() + " no encontrada"));
-        inv.setSubtotal(v.subtotal());
-        inv.setTaxAmount(v.taxTotal());
-        inv.setTaxesJson(v.taxes().isEmpty() ? null : aJson(v.taxes()));
-        inv.setFelAuthorization(limpio(v.felAuthorization()));
-        invoices.update(inv);
+        // 4. La factura por pagar, con su desglose. Es la única de su orden: si el
+        // costo de los renglones y la base difieren, la diferencia se salda.
+        PayableDtos.InvoiceResponse factura = payables.createInvoice(
+                new PayableDtos.InvoiceRequest(v.docNumber(), proveedor.getId(), oc != null ? oc.id() : null, null,
+                        v.invoiceDate(), v.dueDate(), v.total(), v.taxTotal(), null, true),
+                new PayableService.Breakdown(v.subtotal(), v.taxTotal(), recuperable(v),
+                        v.taxes().isEmpty() ? null : aJson(v.taxes()), limpio(v.felAuthorization())));
 
         // 5. El costo de cada producto con este proveedor (para reconocerlo la próxima vez).
         for (int i = 0; i < aBodega.size(); i++) {
@@ -192,12 +188,18 @@ public class PurchaseRegistrationService {
 
         // 6. La imagen de la factura queda como su respaldo.
         if (req.attachmentId() != null) {
-            attachments.linkToPurchaseInvoice(req.attachmentId(), inv.getId());
+            attachments.linkToPurchaseInvoice(req.attachmentId(), factura.id());
         }
 
-        return new PurchaseRegistrationDtos.Registered(inv.getId(), inv.getDocNumber(), proveedor.getId(),
+        return new PurchaseRegistrationDtos.Registered(factura.id(), factura.docNumber(), proveedor.getId(),
                 proveedor.getName(), proveedorNuevo, oc != null ? oc.id() : null, oc != null ? oc.docNumber() : null,
                 creados, aBodega.size(), v.subtotal(), v.taxTotal(), v.total());
+    }
+
+    /** El impuesto que va a crédito fiscal: ninguno, si la empresa lo deja en el costo. */
+    private static BigDecimal recuperable(Preview v) {
+        if (v.costIncludesTax()) return BigDecimal.ZERO;
+        return v.taxes().stream().filter(TaxView::recoverable).map(TaxView::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     // ── Cálculo común ─────────────────────────────────────────────────────

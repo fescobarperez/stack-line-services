@@ -15,6 +15,8 @@ import com.erp_maya.company.domain.Branch;
 import com.erp_maya.company.repository.BranchRepository;
 import com.erp_maya.fel.dto.FelDtos;
 import com.erp_maya.fel.service.FelService;
+import com.erp_maya.inventory.domain.StockMovement;
+import com.erp_maya.inventory.service.InventoryPostingService;
 import com.erp_maya.inventory.service.StockService;
 import com.erp_maya.loyalty.service.SaleLoyaltyService;
 import com.erp_maya.partner.repository.ClientRepository;
@@ -40,6 +42,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Set;
 import java.util.List;
 import java.util.Locale;
@@ -74,6 +77,7 @@ public class SaleService {
     private final CashRegisterRepository registers;
     private final PromotionUsageRepository promotionUsage;
     private final StockService stockService;
+    private final InventoryPostingService accounting;
     private final FelService fel;
     private final TaxService taxService;
     private final ProjectRepositories.Projects projects;
@@ -88,7 +92,7 @@ public class SaleService {
     public SaleService(SaleRepository sales, ProductRepository products, BranchRepository branches,
                        ClientRepository clients, UserRepository users, CashRegisterRepository registers,
                        PromotionUsageRepository promotionUsage,
-                       StockService stockService, FelService fel, TenantContext tenant,
+                       StockService stockService, InventoryPostingService accounting, FelService fel, TenantContext tenant,
                        TaxService taxService, ProjectRepositories.Projects projects,
                        ProjectService projectService, SaleDiscountPolicy discountPolicy, DocumentSequenceService sequences,
                        PostingService posting, ClientCreditPolicy creditPolicy, SaleLoyaltyService loyalty) {
@@ -107,6 +111,7 @@ public class SaleService {
         this.registers = registers;
         this.promotionUsage = promotionUsage;
         this.stockService = stockService;
+        this.accounting = accounting;
         this.fel = fel;
         this.taxService = taxService;
         this.tenant = tenant;
@@ -333,10 +338,11 @@ public class SaleService {
         }
 
         // Kardex + descuento de existencias por cada renglón.
+        List<StockMovement> salidas = new ArrayList<>();
         for (SaleItem item : saved.getItems()) {
             if (item.getProduct() == null) continue;   // renglón de servicio
-            stockService.applyMovement(item.getProduct(), branch, user, "sale",
-                    item.getQuantity().negate(), "sale", saved.getDocNumber(), "");
+            salidas.addAll(stockService.move(item.getProduct(), branch, user, "sale",
+                    item.getQuantity().negate(), "sale", saved.getDocNumber(), null));
         }
 
         // Cuadre de caja. El crédito queda fuera: al cerrar el turno se cuenta
@@ -353,6 +359,10 @@ public class SaleService {
         }
 
         contabilizar(saved);
+        // Lo que costó lo vendido, aparte: su propia partida y su propia plantilla.
+        accounting.costOfSale(InventoryPostingService.SALE, saved.getId(), "Costo de la venta " + saved.getDocNumber(),
+                saved.getDocNumber(), saved.getClient() != null ? saved.getClient().getName() : null, salidas,
+                costCenterOf(saved.getProjectId()));
         loyalty.registrar(saved);
 
         // DTE de la venta. En Guatemala toda venta pagada emite factura, así que se

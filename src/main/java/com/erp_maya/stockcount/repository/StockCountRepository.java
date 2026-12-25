@@ -11,7 +11,7 @@ import java.util.Optional;
 @Repository
 public interface StockCountRepository extends JpaRepository<StockCount, Long> {
 
-    Page<StockCount> findByCompanyIdOrderByCountDateDesc(Long companyId, Pageable pageable);
+    Page<StockCount> findByCompanyIdOrderByCountDateDescAndIdDesc(Long companyId, Pageable pageable);
 
     Optional<StockCount> findByIdAndCompanyId(Long id, Long companyId);
 }

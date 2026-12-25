@@ -11,6 +11,7 @@ import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Get;
 import io.micronaut.http.annotation.Post;
 import io.micronaut.http.annotation.Status;
+import io.micronaut.security.authentication.Authentication;
 import jakarta.validation.Valid;
 
 @Controller("/api/purchase-orders")
@@ -39,12 +40,18 @@ public class PurchaseOrderController {
     }
 
     @Post("/{id}/receive")
-    public PurchaseOrderDtos.Response receive(Long id, @Nullable @Body PurchaseOrderDtos.ReceiveRequest request) {
-        return service.receive(id, request);
+    public PurchaseOrderDtos.Response receive(Long id, @Nullable @Body PurchaseOrderDtos.ReceiveRequest request,
+                                              @Nullable Authentication auth) {
+        return service.receive(id, request, userId(auth));
     }
 
     @Post("/{id}/cancel")
     public PurchaseOrderDtos.Response cancel(Long id) {
         return service.cancel(id);
+    }
+
+    private static Long userId(@Nullable Authentication auth) {
+        Object uid = auth == null ? null : auth.getAttributes().get("userId");
+        return uid instanceof Number n ? n.longValue() : uid != null ? Long.valueOf(uid.toString()) : null;
     }
 }

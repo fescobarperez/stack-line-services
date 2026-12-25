@@ -13,7 +13,7 @@ import java.util.Optional;
 @Repository
 public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
-    Page<Payment> findByCompanyIdOrderByPaymentDateDesc(Long companyId, Pageable pageable);
+    Page<Payment> findByCompanyIdOrderByPaymentDateDescAndIdDesc(Long companyId, Pageable pageable);
 
     List<Payment> findByCompanyIdAndClientId(Long companyId, Long clientId);
 

@@ -65,6 +65,10 @@ public class PurchaseInvoice {
     @Column(name = "tax_amount")
     private BigDecimal taxAmount;
 
+    /** Lo que saldó de la mercadería de su orden de compra. Nulo: anterior a la 125, sin partida. */
+    @Column(name = "merchandise_amount")
+    private BigDecimal merchandiseAmount;
+
     /** Detalle de impuestos en JSON: [{code, name, rate, base, amount}]. */
     @Column(name = "taxes_json")
     private String taxesJson;
@@ -114,6 +118,8 @@ public class PurchaseInvoice {
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }
 
+    public BigDecimal getMerchandiseAmount() { return merchandiseAmount; }
+    public void setMerchandiseAmount(BigDecimal merchandiseAmount) { this.merchandiseAmount = merchandiseAmount; }
     public BigDecimal getSubtotal() { return subtotal; }
     public void setSubtotal(BigDecimal subtotal) { this.subtotal = subtotal; }
 

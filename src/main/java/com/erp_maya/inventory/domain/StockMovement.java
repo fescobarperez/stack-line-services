@@ -63,6 +63,10 @@ public class StockMovement {
     @JoinColumn(name = "location_id")
     private StockLocation location;
 
+    /** Lo que costaba cada unidad al moverse. Nulo: anterior a la 125 o producto sin costo. */
+    @Column(name = "unit_cost")
+    private BigDecimal unitCost;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
@@ -88,6 +92,8 @@ public class StockMovement {
     public BigDecimal getQuantity() { return quantity; }
     public void setQuantity(BigDecimal quantity) { this.quantity = quantity; }
 
+    public BigDecimal getUnitCost() { return unitCost; }
+    public void setUnitCost(BigDecimal unitCost) { this.unitCost = unitCost; }
     public String getRefType() { return refType; }
     public void setRefType(String refType) { this.refType = refType; }
 

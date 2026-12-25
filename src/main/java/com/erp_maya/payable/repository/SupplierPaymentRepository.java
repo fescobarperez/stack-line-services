@@ -9,5 +9,5 @@ import io.micronaut.data.model.Pageable;
 @Repository
 public interface SupplierPaymentRepository extends JpaRepository<SupplierPayment, Long> {
 
-    Page<SupplierPayment> findByCompanyIdOrderByPaymentDateDesc(Long companyId, Pageable pageable);
+    Page<SupplierPayment> findByCompanyIdOrderByPaymentDateDescAndIdDesc(Long companyId, Pageable pageable);
 }

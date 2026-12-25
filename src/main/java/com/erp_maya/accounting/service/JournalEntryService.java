@@ -34,7 +34,7 @@ public class JournalEntryService {
 
     @Transactional
     public Page<JournalEntryDtos.Response> list(Pageable pageable) {
-        return entries.findByCompanyIdOrderByEntryDateDesc(tenant.getCompanyId(), pageable)
+        return entries.findByCompanyIdOrderByEntryDateDescAndIdDesc(tenant.getCompanyId(), pageable)
                 .map(JournalEntryService::toResponse);
     }
 
