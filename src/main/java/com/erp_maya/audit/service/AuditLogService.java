@@ -30,8 +30,8 @@ public class AuditLogService {
     public Page<AuditLogDtos.Response> list(String module, Pageable pageable) {
         Long companyId = tenant.getCompanyId();
         Page<AuditLog> page = (module != null && !module.isBlank())
-                ? logs.findByCompanyIdAndModuleOrderByOccurredAtDesc(companyId, module, pageable)
-                : logs.findByCompanyIdOrderByOccurredAtDesc(companyId, pageable);
+                ? logs.findByCompanyIdAndModuleOrderByOccurredAtDescAndIdDesc(companyId, module, pageable)
+                : logs.findByCompanyIdOrderByOccurredAtDescAndIdDesc(companyId, pageable);
         return page.map(AuditLogService::toResponse);
     }
 

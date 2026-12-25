@@ -137,6 +137,7 @@ public final class PermissionCatalog {
             libre("/api/authorizations"),  // pedir y resolver: el servicio valida el nivel del aprobador
             delegada("/api/salud"),        // SaludAccess valida patients, agenda y clinical_record
             rutaLibre("POST", "/api/audit-log"),       // la app registra acciones del usuario
+            rutaLibre("POST", "/api/exports/pdf"),     // maqueta lo que la pantalla ya mostró; no consulta datos
             rutaLibre("GET", "/api/company/ai-limit"), // el widget de TINO muestra el límite
 
             // ── Operación ──

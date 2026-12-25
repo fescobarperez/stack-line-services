@@ -2,6 +2,7 @@ package com.erp_maya.reports.dto;
 
 import com.erp_maya.dashboard.dto.DashboardDtos.TopProduct;
 import com.erp_maya.dashboard.dto.DashboardDtos.TrendPoint;
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.serde.annotation.Serdeable;
 
 import java.math.BigDecimal;
@@ -20,9 +21,13 @@ public final class ReportsDtos {
     @Serdeable
     public record PaymentRow(String method, BigDecimal total) {}
 
+    /**
+     * Margen de una categoría. {@code category} es null en lo que no tiene categoría. Costo, utilidad y margen
+     * son null en los renglones de texto libre: sin costo registrado, su ganancia no se conoce.
+     */
     @Serdeable
-    public record CategoryMargin(String category, BigDecimal sales, BigDecimal cost,
-                                 BigDecimal profit, BigDecimal marginPct) {}
+    public record CategoryMargin(@Nullable String category, BigDecimal sales, @Nullable BigDecimal cost,
+                                 @Nullable BigDecimal profit, @Nullable BigDecimal marginPct) {}
 
     /** Fila del Libro de Ventas (SAT): gravable + IVA 12% derivados del total. */
     @Serdeable

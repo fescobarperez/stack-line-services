@@ -19,14 +19,14 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
      * descartados): no se venden en el POS ni se ofrecen a otros clientes.
      */
 
-    Page<Product> findByCompanyIdAndReviewStatusIsNull(Long companyId, Pageable pageable);
+    Page<Product> findByCompanyIdAndReviewStatusIsNullOrderByIdAsc(Long companyId, Pageable pageable);
 
-    Page<Product> findByCompanyIdAndNameContainsIgnoreCase(Long companyId, String name, Pageable pageable);
+    Page<Product> findByCompanyIdAndNameContainsIgnoreCaseOrderByIdAsc(Long companyId, String name, Pageable pageable);
 
-    Page<Product> findByCompanyIdAndItemTypeAndReviewStatusIsNull(Long companyId, String itemType, Pageable pageable);
+    Page<Product> findByCompanyIdAndItemTypeAndReviewStatusIsNullOrderByIdAsc(Long companyId, String itemType, Pageable pageable);
 
     /** Los propuestos por el asistente en un estado de revisión (pending o discarded). */
-    Page<Product> findByCompanyIdAndReviewStatus(Long companyId, String reviewStatus, Pageable pageable);
+    Page<Product> findByCompanyIdAndReviewStatusOrderByIdAsc(Long companyId, String reviewStatus, Pageable pageable);
 
     long countByCompanyIdAndReviewStatus(Long companyId, String reviewStatus);
 
@@ -49,7 +49,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     List<Product> findByCompanyIdAndIdIn(Long companyId, java.util.Collection<Long> ids);
 
-    Page<Product> findByCompanyIdAndItemTypeAndNameContainsIgnoreCase(
+    Page<Product> findByCompanyIdAndItemTypeAndNameContainsIgnoreCaseOrderByIdAsc(
             Long companyId, String itemType, String name, Pageable pageable);
 
     /**
@@ -62,7 +62,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
      */
     @Query(value = "SELECT p FROM Product p WHERE p.companyId = :companyId AND p.reviewStatus IS NULL AND ("
             + "cast(function('translate', lower(p.name), '" + ACENTOS + "', '" + SIN_ACENTOS + "') as String) LIKE :texto "
-            + "OR lower(p.sku) LIKE :texto)",
+            + "OR lower(p.sku) LIKE :texto) ORDER BY p.id",
            countQuery = "SELECT count(p) FROM Product p WHERE p.companyId = :companyId AND p.reviewStatus IS NULL AND ("
             + "cast(function('translate', lower(p.name), '" + ACENTOS + "', '" + SIN_ACENTOS + "') as String) LIKE :texto "
             + "OR lower(p.sku) LIKE :texto)")
@@ -70,7 +70,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     @Query(value = "SELECT p FROM Product p WHERE p.companyId = :companyId AND p.itemType = :itemType AND p.reviewStatus IS NULL AND ("
             + "cast(function('translate', lower(p.name), '" + ACENTOS + "', '" + SIN_ACENTOS + "') as String) LIKE :texto "
-            + "OR lower(p.sku) LIKE :texto)",
+            + "OR lower(p.sku) LIKE :texto) ORDER BY p.id",
            countQuery = "SELECT count(p) FROM Product p WHERE p.companyId = :companyId AND p.itemType = :itemType AND p.reviewStatus IS NULL AND ("
             + "cast(function('translate', lower(p.name), '" + ACENTOS + "', '" + SIN_ACENTOS + "') as String) LIKE :texto "
             + "OR lower(p.sku) LIKE :texto)")
@@ -78,13 +78,13 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     /** Los de esas categorías (una y sus subcategorías), sin los propuestos por el asistente. */
     @Query(value = "SELECT p FROM Product p WHERE p.companyId = :companyId AND p.reviewStatus IS NULL "
-            + "AND p.category.id IN (:categoryIds)",
+            + "AND p.category.id IN (:categoryIds) ORDER BY p.id",
            countQuery = "SELECT count(p) FROM Product p WHERE p.companyId = :companyId AND p.reviewStatus IS NULL "
             + "AND p.category.id IN (:categoryIds)")
     Page<Product> enCategorias(Long companyId, List<Long> categoryIds, Pageable pageable);
 
     @Query(value = "SELECT p FROM Product p WHERE p.companyId = :companyId AND p.reviewStatus IS NULL "
-            + "AND p.itemType = :itemType AND p.category.id IN (:categoryIds)",
+            + "AND p.itemType = :itemType AND p.category.id IN (:categoryIds) ORDER BY p.id",
            countQuery = "SELECT count(p) FROM Product p WHERE p.companyId = :companyId AND p.reviewStatus IS NULL "
             + "AND p.itemType = :itemType AND p.category.id IN (:categoryIds)")
     Page<Product> enCategoriasPorTipo(Long companyId, List<Long> categoryIds, String itemType, Pageable pageable);

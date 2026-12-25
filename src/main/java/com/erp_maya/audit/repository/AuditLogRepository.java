@@ -9,7 +9,7 @@ import io.micronaut.data.model.Pageable;
 @Repository
 public interface AuditLogRepository extends JpaRepository<AuditLog, Long> {
 
-    Page<AuditLog> findByCompanyIdOrderByOccurredAtDesc(Long companyId, Pageable pageable);
+    Page<AuditLog> findByCompanyIdOrderByOccurredAtDescAndIdDesc(Long companyId, Pageable pageable);
 
-    Page<AuditLog> findByCompanyIdAndModuleOrderByOccurredAtDesc(Long companyId, String module, Pageable pageable);
+    Page<AuditLog> findByCompanyIdAndModuleOrderByOccurredAtDescAndIdDesc(Long companyId, String module, Pageable pageable);
 }

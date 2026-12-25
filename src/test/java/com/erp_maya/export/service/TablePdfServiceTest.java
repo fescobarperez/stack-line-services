@@ -1,0 +1,168 @@
+package com.erp_maya.export.service;
+
+import com.erp_maya.export.dto.ExportDtos;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.junit.jupiter.api.Test;
+
+import java.time.ZonedDateTime;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Lo que llevan los PDF de «Exportar», sin base de datos ni servidor. */
+class TablePdfServiceTest {
+
+    private static final TablePdfService.Empresa EMPRESA = new TablePdfService.Empresa(
+            "Comercial \"La Bendición\" & Hijos", "1234567-8", "Zona 10", "", "", "#8b1e3f");
+    private static final ZonedDateTime AHORA = ZonedDateTime.parse("2026-12-24T09:05:00-06:00");
+
+    private static ExportDtos.Column texto(String t) { return new ExportDtos.Column(t, false); }
+    private static ExportDtos.Column numero(String t) { return new ExportDtos.Column(t, true); }
+
+    private static ExportDtos.Block cuentas(int filas) {
+        List<List<String>> rows = new ArrayList<>();
+        for (int i = 1; i <= filas; i++) rows.add(List.of("1101" + String.format("%04d", i), "Cuenta <" + i + ">", "Q 1,250.00"));
+        return new ExportDtos.Block("Balance de saldos", List.of(texto("Código"), texto("Cuenta"), numero("Saldo")), rows,
+                List.of("", "Totales", "Q 99,999.99"));
+    }
+
+    private static ExportDtos.PdfRequest pedido(String lang, ExportDtos.Block... bloques) {
+        return new ExportDtos.PdfRequest("Mayor general", "Período: 2026-12", lang, null, Arrays.asList(bloques));
+    }
+
+    private static String html(ExportDtos.PdfRequest p) { return TablePdfService.xhtml(p, EMPRESA, null, AHORA); }
+
+    @Test
+    void elPdfEsTextoConLosTitulosYElPieEnCadaHoja() throws Exception {
+        byte[] pdf = TablePdfService.pdf(html(pedido("es", cuentas(120))));
+        try (PDDocument doc = Loader.loadPDF(pdf)) {
+            int hojas = doc.getNumberOfPages();
+            assertTrue(hojas > 1, "120 filas ocupan varias hojas");
+            assertEquals("Mayor general", doc.getDocumentInformation().getTitle());
+            for (int h = 1; h <= hojas; h++) {
+                PDFTextStripper lector = new PDFTextStripper();
+                lector.setStartPage(h);
+                lector.setEndPage(h);
+                String hoja = lector.getText(doc);
+                assertTrue(hoja.contains("Balance de saldos"), "el nombre de la tabla, en la hoja " + h);
+                assertTrue(hoja.contains("Código"), "los títulos, en la hoja " + h);
+                assertTrue(hoja.contains("Página " + h + " de " + hojas), hoja);
+                assertTrue(hoja.contains("Comercial 'La Bendición' & Hijos · Mayor general"), "el pie, con el nombre completo");
+            }
+            String todo = new PDFTextStripper().getText(doc);
+            assertTrue(todo.contains("Cuenta <1>") && todo.contains("Cuenta <120>"));
+            assertTrue(todo.contains("Totales Q 99,999.99"));
+            assertTrue(todo.contains("Generado el 24/12/2026 09:05"));
+            assertTrue(todo.contains("Período: 2026-12"));
+        }
+    }
+
+    @Test
+    void enInglesCambianLosTextosQuePoneElErp() {
+        String h = html(pedido("en", cuentas(1)));
+        assertTrue(h.contains("Generated on 24/12/2026 09:05"));
+        assertTrue(h.contains("\"Page \" counter(page) \" of \""));
+    }
+
+    @Test
+    void lasLetrasQueLaFuenteNoTieneNoSalenComoCuadros() {
+        assertEquals("-Q 5.00 &lt;b&gt; &amp; ñ", TablePdfService.texto("−Q 5.00 <b> & ñ"));
+        assertEquals("Equipo a -&gt; b >= 1".replace(">=", "&gt;="), TablePdfService.texto("💻 Equipo a → b ≥ 1"));
+        assertEquals("a b", TablePdfService.texto("a\u0007b"));
+        assertEquals("", TablePdfService.texto(null));
+        assertEquals(TablePdfService.MAX_TEXTO, TablePdfService.texto("x".repeat(5_000)).length());
+    }
+
+    @Test
+    void unaTablaAnchaSeAcuestaYAchicaLaLetra() {
+        assertEquals(TablePdfService.Hoja.VERTICAL, TablePdfService.Hoja.para(80));
+        assertEquals(TablePdfService.Hoja.HORIZONTAL, TablePdfService.Hoja.para(140));
+        assertEquals(TablePdfService.Hoja.HORIZONTAL_MINIMA, TablePdfService.Hoja.para(900));
+        assertTrue(html(pedido("es", cuentas(1))).contains("size: letter;"));
+    }
+
+    @Test
+    void unImportePideSuAnchoCompletoYUnTextoLargoBajaDeLinea() {
+        double[] a = TablePdfService.anchos(new ExportDtos.Block(null, List.of(texto("Descripción"), numero("Q")),
+                List.of(List.of("palabra ".repeat(40), "Q 12,345,678.90")), null));
+        assertEquals(38 + 2.5, a[0]);
+        assertEquals(15.35 + 2.5, a[1], 0.001);   // la Q mayúscula ocupa un poco más
+    }
+
+    @Test
+    void unaFilaCortaONulaNoRompeLaTabla() {
+        ExportDtos.Block b = new ExportDtos.Block("X", List.of(texto("A"), numero("B")),
+                Arrays.asList(List.of("solo A"), null, Arrays.asList(null, "2")), null);
+        assertDoesNotThrow(() -> TablePdfService.pdf(html(pedido(null, b))));
+    }
+
+    @Test
+    void rechazaLoVacioYLoDemasiadoGrande() {
+        assertThrows(IllegalStateException.class, () -> TablePdfService.validar(null));
+        assertThrows(IllegalStateException.class, () -> TablePdfService.validar(pedido("es", cuentas(0))));
+        assertDoesNotThrow(() -> TablePdfService.validar(pedido("es", cuentas(TablePdfService.MAX_FILAS))));
+        String m = assertThrows(IllegalStateException.class,
+                () -> TablePdfService.validar(pedido("es", cuentas(TablePdfService.MAX_FILAS + 1)))).getMessage();
+        assertTrue(m.contains("5,001 filas") && m.contains("Excel"), m);
+        ExportDtos.Block ancha = new ExportDtos.Block("X", Collections.nCopies(21, texto("c")), List.of(List.of("1")), null);
+        assertThrows(IllegalStateException.class, () -> TablePdfService.validar(pedido("es", ancha)));
+    }
+
+    @Test
+    void unaPalabraCortaNoSeParteAunqueLaTablaVayaLlena() throws Exception {
+        // El libro de ventas: doce columnas, y «NCRE» en la más angosta.
+        List<ExportDtos.Column> columnas = List.of(numero("No."), texto("Fecha"), texto("Tipo"), texto("Serie"), texto("Número"), texto("UUID"),
+                texto("NIT receptor"), texto("Receptor"), numero("Afecto"), numero("Exento"), numero("IVA"), numero("Total"));
+        List<List<String>> filas = List.of(
+                List.of("1", "2026-12-23", "FACT", "A", "498598", "58568d99-57dc-486e-8d14-383eefa68e68", "7654321-0", "Prueba contable - Hotel Las Flores, S.A.", "10,000.00", "0.00", "1,200.00", "11,200.00"),
+                List.of("2", "2026-12-23", "NCRE", "A", "509994", "c2da0160-b74c-45fe-87b8-f48dcabecf76", "CF", "Consumidor Final", "-300.00", "0.00", "-36.00", "-336.00"),
+                List.of("3", "2026-12-23", "NDEB", "A", "509983", "34deb31f-323a-4a85-a76f-c2dbc365b34c", "CF", "Consumidor Final", "100.00", "0.00", "12.00", "112.00"));
+        try (PDDocument doc = Loader.loadPDF(TablePdfService.pdf(html(pedido("es", new ExportDtos.Block("Libro", columnas, filas, null)))))) {
+            String todo = new PDFTextStripper().getText(doc);
+            assertTrue(todo.contains("NCRE") && todo.contains("NDEB") && todo.contains("FACT"), todo);
+        }
+    }
+
+    @Test
+    void elTituloDeUnaTablaNuncaQuedaSoloAlFinalDeLaHoja() throws Exception {
+        // Con cada largo de la primera tabla, la segunda empieza en otra altura de la hoja.
+        for (int filas = 26; filas <= 42; filas++) {
+            for (int sucursales : new int[]{1, 6, 45}) {
+                ExportDtos.Block b = new ExportDtos.Block("Sucursales", List.of(texto("Sucursal"), numero("Total")),
+                        Collections.nCopies(sucursales, List.of("Bodega Central", "100.00")), null);
+                try (PDDocument doc = Loader.loadPDF(TablePdfService.pdf(html(pedido("es", cuentas(filas), b))))) {
+                    for (int hoja = 1; hoja <= doc.getNumberOfPages(); hoja++) {
+                        PDFTextStripper lector = new PDFTextStripper();
+                        lector.setStartPage(hoja);
+                        lector.setEndPage(hoja);
+                        String t = lector.getText(doc);
+                        assertTrue(!t.contains("Sucursales") || t.contains("Bodega Central"),
+                                "título solo en la hoja " + hoja + " con " + filas + " y " + sucursales + " filas");
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void laFirmaSoloSaleSiSePide() {
+        assertFalse(html(pedido("es", cuentas(1))).contains("<div class=\"firma\">"));
+        String h = html(new ExportDtos.PdfRequest("Recibo", null, "es", "Firma del empleado", List.of(cuentas(1))));
+        assertTrue(h.contains("<div class=\"firma\">Firma del empleado</div>"));
+    }
+
+    @Test
+    void elNombreDeLaTablaNoRepiteElDelDocumento() {
+        ExportDtos.Block b = new ExportDtos.Block("Mayor general", List.of(texto("A")), List.of(List.of("1")), null);
+        assertFalse(html(pedido("es", b)).contains("class=\"nombre\""));
+    }
+}

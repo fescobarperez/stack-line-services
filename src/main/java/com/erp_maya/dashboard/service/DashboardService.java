@@ -6,6 +6,7 @@ import com.erp_maya.dashboard.dto.DashboardDtos.CategorySales;
 import com.erp_maya.dashboard.dto.DashboardDtos.Dashboard;
 import com.erp_maya.dashboard.dto.DashboardDtos.Kpis;
 import com.erp_maya.dashboard.dto.DashboardDtos.LowStockItem;
+import com.erp_maya.dashboard.dto.DashboardDtos.PaymentSales;
 import com.erp_maya.dashboard.dto.DashboardDtos.RecentTicket;
 import com.erp_maya.dashboard.dto.DashboardDtos.TopProduct;
 import com.erp_maya.dashboard.dto.DashboardDtos.TrendPoint;
@@ -25,6 +26,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /** Arma el Dashboard general agregando ventas, líneas de venta y existencias. */
 @Singleton
@@ -76,7 +78,7 @@ public class DashboardService {
 
         return new Dashboard(kpis, salesTrend(companyId, from, days),
                 topProducts(companyId, from), categorySales(companyId, from),
-                branchSales(companyId, from), lowStock, recentTickets(companyId));
+                branchSales(companyId, from), paymentSales(companyId, from), lowStock, recentTickets(companyId));
     }
 
     private List<TrendPoint> salesTrend(Long companyId, Instant from, int days) {
@@ -106,14 +108,28 @@ public class DashboardService {
     }
 
     private List<CategorySales> categorySales(Long companyId, Instant from) {
-        return items.categorySalesSince(companyId, from).stream()
-                .map(r -> new CategorySales((String) r[0], bd(r[1])))
+        return porCategoria(items.categorySalesSince(companyId, from));
+    }
+
+    /** Junta por categoría las filas de {@code categorySalesSince}. */
+    static List<CategorySales> porCategoria(List<Object[]> filas) {
+        return RepartoDeVentas.porGrupo(filas.stream()
+                        .map(f -> new RepartoDeVentas.Parte<>(f[0], Optional.ofNullable((String) f[1]), bd(f[2]), bd(f[3]))).toList())
+                .entrySet().stream()
+                .map(e -> new CategorySales(e.getKey().orElse(null), e.getValue()))
                 .toList();
     }
 
     private List<BranchSales> branchSales(Long companyId, Instant from) {
         return sales.branchSalesSince(companyId, from).stream()
                 .map(r -> new BranchSales((Long) r[0], (String) r[1], bd(r[2])))
+                .toList();
+    }
+
+    /** La misma consulta que Reportería: las dos pantallas dicen lo mismo. */
+    private List<PaymentSales> paymentSales(Long companyId, Instant from) {
+        return sales.paymentBreakdownSince(companyId, from).stream()
+                .map(r -> new PaymentSales((String) r[0], bd(r[1])))
                 .toList();
     }
 

@@ -11,9 +11,9 @@ import java.util.Optional;
 @Repository
 public interface SupplierRepository extends JpaRepository<Supplier, Long> {
 
-    Page<Supplier> findByCompanyId(Long companyId, Pageable pageable);
+    Page<Supplier> findByCompanyIdOrderByIdAsc(Long companyId, Pageable pageable);
 
-    Page<Supplier> findByCompanyIdAndNameContainsIgnoreCase(Long companyId, String name, Pageable pageable);
+    Page<Supplier> findByCompanyIdAndNameContainsIgnoreCaseOrderByIdAsc(Long companyId, String name, Pageable pageable);
 
     Optional<Supplier> findByIdAndCompanyId(Long id, Long companyId);
 

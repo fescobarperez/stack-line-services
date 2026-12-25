@@ -11,7 +11,7 @@ import java.util.Optional;
 @Repository
 public interface TransferRepository extends JpaRepository<Transfer, Long> {
 
-    Page<Transfer> findByCompanyIdOrderByTransferDateDesc(Long companyId, Pageable pageable);
+    Page<Transfer> findByCompanyIdOrderByTransferDateDescAndIdDesc(Long companyId, Pageable pageable);
 
     Optional<Transfer> findByIdAndCompanyId(Long id, Long companyId);
 }

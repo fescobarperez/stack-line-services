@@ -25,8 +25,8 @@ public class SupplierService {
     public Page<SupplierDtos.Response> list(String search, Pageable pageable) {
         Long companyId = tenant.getCompanyId();
         Page<Supplier> page = (search == null || search.isBlank())
-                ? repository.findByCompanyId(companyId, pageable)
-                : repository.findByCompanyIdAndNameContainsIgnoreCase(companyId, search.trim(), pageable);
+                ? repository.findByCompanyIdOrderByIdAsc(companyId, pageable)
+                : repository.findByCompanyIdAndNameContainsIgnoreCaseOrderByIdAsc(companyId, search.trim(), pageable);
         return page.map(SupplierService::toResponse);
     }
 

@@ -43,12 +43,12 @@ public class CatalogCandidateService {
                 .toList();
         if (candidates.isEmpty()) {
             candidates = products
-                    .findByCompanyIdAndNameContainsIgnoreCase(companyId, name, Pageable.from(0, LIMIT))
+                    .findByCompanyIdAndNameContainsIgnoreCaseOrderByIdAsc(companyId, name, Pageable.from(0, LIMIT))
                     .getContent();
         }
         if (candidates.isEmpty()) {
             String normalizedIncoming = normalize(name);
-            candidates = products.findByCompanyIdAndReviewStatusIsNull(companyId, Pageable.from(0, 100)).getContent().stream()
+            candidates = products.findByCompanyIdAndReviewStatusIsNullOrderByIdAsc(companyId, Pageable.from(0, 100)).getContent().stream()
                     .filter(product -> tokenOverlap(normalizedIncoming, normalize(product.getName())) >= 0.45)
                     .limit(LIMIT)
                     .toList();

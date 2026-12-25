@@ -39,7 +39,7 @@ public class TransferService {
 
     @Transactional
     public Page<TransferDtos.Response> list(Pageable pageable) {
-        return transfers.findByCompanyIdOrderByTransferDateDesc(tenant.getCompanyId(), pageable)
+        return transfers.findByCompanyIdOrderByTransferDateDescAndIdDesc(tenant.getCompanyId(), pageable)
                 .map(TransferService::toResponse);
     }
 

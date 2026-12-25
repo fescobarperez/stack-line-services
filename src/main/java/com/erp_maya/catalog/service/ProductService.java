@@ -99,7 +99,7 @@ public class ProductService {
             if (!List.of(Product.REVIEW_PENDING, Product.REVIEW_DISCARDED).contains(review)) {
                 throw new IllegalStateException("Estado de revisión no válido: " + review);
             }
-            return products.findByCompanyIdAndReviewStatus(companyId, review, pageable).map(this::toResponse);
+            return products.findByCompanyIdAndReviewStatusOrderByIdAsc(companyId, review, pageable).map(this::toResponse);
         }
         boolean hasSearch = search != null && !search.isBlank();
         boolean hasType = itemType != null && !itemType.isBlank();
@@ -107,11 +107,11 @@ public class ProductService {
         if (hasType && hasSearch) {
             page = products.buscarPorTipo(companyId, itemType, patron(search), pageable);
         } else if (hasType) {
-            page = products.findByCompanyIdAndItemTypeAndReviewStatusIsNull(companyId, itemType, pageable);
+            page = products.findByCompanyIdAndItemTypeAndReviewStatusIsNullOrderByIdAsc(companyId, itemType, pageable);
         } else if (hasSearch) {
             page = products.buscar(companyId, patron(search), pageable);
         } else {
-            page = products.findByCompanyIdAndReviewStatusIsNull(companyId, pageable);
+            page = products.findByCompanyIdAndReviewStatusIsNullOrderByIdAsc(companyId, pageable);
         }
         return page.map(this::toResponse);
     }

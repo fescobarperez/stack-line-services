@@ -6,12 +6,14 @@ import com.erp_maya.dashboard.dto.DashboardDtos.TopProduct;
 import com.erp_maya.dashboard.dto.DashboardDtos.TrendPoint;
 import com.erp_maya.dashboard.repository.DashboardSaleItemRepository;
 import com.erp_maya.dashboard.repository.DashboardSaleRepository;
+import com.erp_maya.dashboard.service.RepartoDeVentas;
 import com.erp_maya.reports.dto.ReportsDtos.BranchRow;
 import com.erp_maya.reports.dto.ReportsDtos.CategoryMargin;
 import com.erp_maya.reports.dto.ReportsDtos.PaymentRow;
 import com.erp_maya.reports.dto.ReportsDtos.SalesBookRow;
 import com.erp_maya.reports.dto.ReportsDtos.SalesDetailRow;
 import com.erp_maya.reports.dto.ReportsDtos.SalesReport;
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.model.Pageable;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
@@ -22,6 +24,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -104,17 +107,7 @@ public class ReportsService {
                 .map(r -> new TopProduct((Long) r[0], (String) r[1], (String) r[2], bd(r[3]), bd(r[4])))
                 .toList();
 
-        List<CategoryMargin> byCategory = items.categoryMarginSince(companyId, from).stream()
-                .map(r -> {
-                    BigDecimal s = bd(r[1]);
-                    BigDecimal cost = bd(r[2]);
-                    BigDecimal profit = s.subtract(cost);
-                    BigDecimal marginPct = s.signum() != 0
-                            ? profit.multiply(BigDecimal.valueOf(100)).divide(s, 2, RoundingMode.HALF_UP)
-                            : BigDecimal.ZERO;
-                    return new CategoryMargin((String) r[0], s, cost, profit, marginPct);
-                })
-                .toList();
+        List<CategoryMargin> byCategory = margenes(items.categoryMarginSince(companyId, from));
 
         // Subtotal e IVA se guardan siempre en positivo (ver la 045: el signo lo
         // pone signed_total). En un listado que se suma, una nota de credito
@@ -135,5 +128,32 @@ public class ReportsService {
 
         return new SalesReport(totalSales, totalTickets, avgTicket, trend, byBranch, byPayment,
                 topProducts, byCategory, salesBook, salesDetail);
+    }
+
+    /** Un renglón de margen: la categoría y si lo vendido tiene producto, y por tanto costo. */
+    private record Grupo(@Nullable String categoria, boolean conCosto) {}
+
+    /** Junta por categoría las filas de {@code categoryMarginSince}; las ventas suman lo mismo que el período. */
+    static List<CategoryMargin> margenes(List<Object[]> filas) {
+        List<RepartoDeVentas.Parte<Grupo>> partes = new ArrayList<>();
+        Map<Grupo, BigDecimal> costos = new HashMap<>();
+        for (Object[] f : filas) {
+            Grupo g = new Grupo((String) f[2], f[1] != null);
+            partes.add(new RepartoDeVentas.Parte<>(f[0], g, bd(f[3]), bd(f[5])));
+            costos.merge(g, bd(f[4]), BigDecimal::add);
+        }
+        return RepartoDeVentas.porGrupo(partes).entrySet().stream()
+                .map(e -> {
+                    Grupo g = e.getKey();
+                    BigDecimal s = e.getValue();
+                    if (!g.conCosto()) return new CategoryMargin(g.categoria(), s, null, null, null);
+                    BigDecimal cost = costos.get(g).setScale(2, RoundingMode.HALF_UP);
+                    BigDecimal profit = s.subtract(cost);
+                    BigDecimal marginPct = s.signum() != 0
+                            ? profit.multiply(BigDecimal.valueOf(100)).divide(s, 2, RoundingMode.HALF_UP)
+                            : BigDecimal.ZERO;
+                    return new CategoryMargin(g.categoria(), s, cost, profit, marginPct);
+                })
+                .toList();
     }
 }
