@@ -38,6 +38,10 @@ public class ProjectDtos {
                                  @NotNull BigDecimal quantity, String batch, String notes,
                                  Long authorizationId) {}
 
+    /** Material que el proyecto no usó y regresa a bodega: todo lo del gasto o una parte. */
+    @Serdeable
+    public record ReturnRequest(@NotNull BigDecimal quantity) {}
+
     @Serdeable
     public record CostRequest(@NotNull String source, @NotNull BigDecimal amount,
                               String description, Long refId, LocalDate costDate,
@@ -49,9 +53,14 @@ public class ProjectDtos {
                                   String method, String reference, String receiptNumber,
                                   java.time.Instant receiptPrintedAt, Long quoteId) {}
 
+    /**
+     * Los cuatro últimos solo vienen en lo que salió de bodega: cuánto sigue en el
+     * proyecto, cuánto se devolvió, en qué unidad y a qué bodega regresa.
+     */
     @Serdeable
     public record CostResponse(Long id, String source, Long refId, String description,
-                               BigDecimal amount, LocalDate costDate) {}
+                               BigDecimal amount, LocalDate costDate, BigDecimal quantity,
+                               BigDecimal returned, String unit, String branchName) {}
 
     /** Un cargo de la cotización, para el desglose de gastos en el proyecto. */
     @Serdeable

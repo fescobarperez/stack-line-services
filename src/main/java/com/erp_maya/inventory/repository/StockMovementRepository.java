@@ -46,6 +46,11 @@ public interface StockMovementRepository extends JpaRepository<StockMovement, Lo
             + "AND m.refId = :refId ORDER BY m.id")
     List<StockMovement> deReferencia(Long companyId, String refType, String refId);
 
+    /** Ciertos movimientos por su id, con su producto, sucursal, lote y ubicación. */
+    @Query("SELECT m FROM StockMovement m JOIN FETCH m.product JOIN FETCH m.branch LEFT JOIN FETCH m.lot "
+            + "LEFT JOIN FETCH m.location WHERE m.companyId = :companyId AND m.id IN (:ids)")
+    List<StockMovement> porId(Long companyId, Collection<Long> ids);
+
     /** La traza de un lote: todo lo que entró y salió de él, lo más reciente primero. */
     @Query("SELECT m FROM StockMovement m JOIN FETCH m.product JOIN FETCH m.branch LEFT JOIN FETCH m.user LEFT JOIN FETCH m.location "
             + "WHERE m.companyId = :companyId AND m.lot.id = :lotId ORDER BY m.createdAt DESC, m.id DESC")

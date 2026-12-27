@@ -51,6 +51,7 @@ class ReorderRulesTest {
         // Mínimo general: todo.
         assertTrue(ReorderRules.enAlcance(null, null, 2L, 9L));
         assertTrue(ReorderRules.CONSUMO.contains("clinical_consumption"));
+        assertTrue(ReorderRules.CONSUMO.contains("project_return"));
         assertFalse(ReorderRules.CONSUMO.contains("transfer"));
     }
 }

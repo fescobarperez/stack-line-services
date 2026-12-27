@@ -749,6 +749,32 @@ public class StockService {
         return hechos;
     }
 
+    /** Ciertos movimientos del kárdex, por su id. */
+    @Transactional
+    public Map<Long, StockMovement> movementsById(Collection<Long> ids) {
+        Map<Long, StockMovement> out = new LinkedHashMap<>();
+        if (!ids.isEmpty()) movements.porId(tenant.getCompanyId(), ids).forEach(m -> out.put(m.getId(), m));
+        return out;
+    }
+
+    /**
+     * Regresa una salida, toda o en parte, a donde estaba: su lote, su ubicación y
+     * con su misma referencia. `costo` es el de cada unidad al salir y vuelve a
+     * entrar al promedio.
+     */
+    @Transactional
+    public StockMovement returnPart(StockMovement salida, BigDecimal qty, BigDecimal costo, String type,
+                                    @Nullable User user) {
+        Product product = salida.getProduct();
+        if (!tracksStock(product)) {
+            throw new IllegalStateException(product.getName() + " ya no controla existencias: no se puede devolver a bodega.");
+        }
+        promediar(product, qty, costo);
+        StockLot lote = salida.getLot();
+        return post(product, salida.getBranch(), user, type, qty, salida.getRefType(), salida.getRefId(),
+                lote, lote == null ? "" : lote.getCode(), salida.getLocation(), costo);
+    }
+
     // ── Lotes ────────────────────────────────────────────────────────────
 
     /** Valida el cambio de control de lotes de un producto antes de guardarlo. */

@@ -281,10 +281,8 @@ public class ProjectMaterialService {
         copy.setUom(source.getUom());
         copy.setUnitCostSnapshot(source.getUnitCostSnapshot());
         copy.setCostSnapshotAt(source.getCostSnapshotAt());
-        copy.setQuantityOrdered(source.getQuantityOrdered());
-        copy.setQuantityConsumed(source.getQuantityConsumed());
-        copy.setStatus(source.getStatus());
         copy.setNotes(source.getNotes());
+        // Sin lo consumido: lo que salió de bodega fue para el original.
         return toMaterialResponse(materials.save(copy));
     }
 
@@ -364,10 +362,8 @@ public class ProjectMaterialService {
             materialCopy.setUom(sourceMaterial.getUom());
             materialCopy.setUnitCostSnapshot(sourceMaterial.getUnitCostSnapshot());
             materialCopy.setCostSnapshotAt(sourceMaterial.getCostSnapshotAt());
-            materialCopy.setQuantityOrdered(sourceMaterial.getQuantityOrdered());
-            materialCopy.setQuantityConsumed(sourceMaterial.getQuantityConsumed());
-            materialCopy.setStatus(sourceMaterial.getStatus());
             materialCopy.setNotes(sourceMaterial.getNotes());
+            // Sin lo consumido, igual que al copiar un solo material.
             materials.save(materialCopy);
         }
         for (ProjectMaterialGroup child : childrenByParent.getOrDefault(source.getId(), List.of())) {

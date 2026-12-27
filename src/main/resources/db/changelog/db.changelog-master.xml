@@ -158,6 +158,7 @@
     <include file="changes/126_inventory_check.sql" relativeToChangelogFile="true"/>
     <include file="changes/127_bank_deposit_type.sql" relativeToChangelogFile="true"/>
     <include file="changes/128_password_reset.sql" relativeToChangelogFile="true"/>
+    <include file="changes/129_project_cost_quantity.sql" relativeToChangelogFile="true"/>
 
     <!-- Catalog ingestion migrations keep their original paths because they
          may already be registered in the shared development database. -->

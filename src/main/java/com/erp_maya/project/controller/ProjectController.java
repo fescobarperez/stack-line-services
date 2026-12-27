@@ -146,6 +146,14 @@ public class ProjectController {
         return service.consumeMaterial(id, request, uid instanceof Number n ? n.longValue() : null);
     }
 
+    /** Devuelve a bodega el material que el proyecto no usó: todo lo del gasto o una parte. */
+    @Post("/{id}/costs/{costId}/return")
+    public ProjectDtos.Response returnMaterial(Long id, Long costId, @Valid @Body ProjectDtos.ReturnRequest request,
+                                               @Nullable Authentication authentication) {
+        Object uid = authentication == null ? null : authentication.getAttributes().get("userId");
+        return service.returnMaterial(id, costId, request.quantity(), uid instanceof Number n ? n.longValue() : null);
+    }
+
     @Delete("/{id}/costs/{costId}")
     @Status(HttpStatus.NO_CONTENT)
     public void deleteCost(Long id, Long costId) {

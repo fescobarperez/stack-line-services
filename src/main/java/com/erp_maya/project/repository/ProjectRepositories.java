@@ -2,6 +2,7 @@ package com.erp_maya.project.repository;
 
 import com.erp_maya.project.domain.Project;
 import com.erp_maya.project.domain.ProjectCost;
+import io.micronaut.data.annotation.Query;
 import io.micronaut.data.annotation.Repository;
 import io.micronaut.data.jpa.repository.JpaRepository;
 
@@ -24,5 +25,9 @@ public class ProjectRepositories {
         List<ProjectCost> findByProjectIdOrderByCostDateDesc(Long projectId);
         List<ProjectCost> findByCompanyIdAndProjectId(Long companyId, Long projectId);
         Optional<ProjectCost> findByIdAndCompanyId(Long id, Long companyId);
+
+        /** Reserva el gasto: dos devoluciones a la vez regresarían dos veces el mismo material. */
+        @Query(value = "SELECT id FROM project_costs WHERE company_id = :companyId AND id = :id FOR UPDATE", nativeQuery = true)
+        Optional<Long> lockFor(Long companyId, Long id);
     }
 }

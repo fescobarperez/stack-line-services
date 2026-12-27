@@ -30,6 +30,9 @@ public class ProjectCost {
     @Column(name = "ref_id")
     private Long refId;
 
+    /** Unidades de bodega que siguen en el proyecto: lo consumido menos lo devuelto. Nulo si no salió de bodega. */
+    private BigDecimal quantity;
+
     private String description;
 
     @Column(nullable = false)
@@ -58,6 +61,8 @@ public class ProjectCost {
     public void setSource(String source) { this.source = source; }
     public Long getRefId() { return refId; }
     public void setRefId(Long refId) { this.refId = refId; }
+    public BigDecimal getQuantity() { return quantity; }
+    public void setQuantity(BigDecimal quantity) { this.quantity = quantity; }
     public String getDescription() { return description; }
     public void setDescription(String description) { this.description = description; }
     public BigDecimal getAmount() { return amount; }

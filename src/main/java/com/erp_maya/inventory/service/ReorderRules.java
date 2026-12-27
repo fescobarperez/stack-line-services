@@ -26,7 +26,7 @@ final class ReorderRules {
      * reacomodos y ajustes no son consumo.
      */
     static final Set<String> CONSUMO = Set.of("sale", "sale_void", "return", "return_void", "project_consumption",
-            "clinical_consumption", "clinical_return");
+            "project_return", "clinical_consumption", "clinical_return");
 
     static final int DIAS_POR_DEFECTO = 30;
     static final int DIAS_MAX = 365;
