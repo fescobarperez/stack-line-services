@@ -38,7 +38,11 @@ public class ReportsController {
 
     @Get("/sales")
     public SalesReport sales(@Nullable @QueryValue Integer days) {
-        int window = days != null && days > 0 && days <= 365 ? days : 30;
-        return service.salesReport(window);
+        return service.salesReport(ventana(days));
+    }
+
+    /** Cuántos días abarca el reporte, contando hoy. Llega a 366 para que quepa el año en curso de un bisiesto. */
+    static int ventana(@Nullable Integer days) {
+        return days != null && days > 0 && days <= 366 ? days : 30;
     }
 }

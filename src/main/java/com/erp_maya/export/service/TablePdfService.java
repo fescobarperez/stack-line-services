@@ -11,24 +11,31 @@ import io.micronaut.core.annotation.Nullable;
 import jakarta.inject.Singleton;
 
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.Charset;
 import java.nio.charset.CharsetEncoder;
 import java.text.Normalizer;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Base64;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
- * Tablas en PDF para los botones «Exportar»: encabezado con el logo y los datos
- * de la empresa, una tabla por bloque con sus títulos repetidos en cada hoja,
- * fila de totales y número de página. Es texto, no una imagen: se busca, se
- * selecciona y se copia. Mismo motor que la cotización (openhtmltopdf).
+ * Tablas en PDF para los botones «Exportar». Todos los reportes llevan el mismo
+ * encabezado: la empresa y la marca de Stackline, el nombre del reporte, cuándo y
+ * quién lo sacó, y los filtros aplicados. Debajo, una tabla por bloque con sus
+ * títulos repetidos en cada hoja, fila de totales y número de página. Es texto,
+ * no una imagen: se busca, se selecciona y se copia. Mismo motor que la
+ * cotización (openhtmltopdf).
  */
 @Singleton
 public class TablePdfService {
@@ -39,6 +46,7 @@ public class TablePdfService {
     static final int MAX_CELDAS = 50_000;
     static final int MAX_COLUMNAS = 20;
     static final int MAX_BLOQUES = 60;
+    static final int MAX_FILTROS = 12;
     /** Una celda más larga se corta: en una tabla ya no se lee, y estira la hoja. */
     static final int MAX_TEXTO = 400;
 
@@ -48,6 +56,9 @@ public class TablePdfService {
     private static final String PRIMARIO = "#8b1e3f";
     private static final ZoneId GUATEMALA = ZoneId.of("America/Guatemala");
     private static final DateTimeFormatter FECHA = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+
+    /** La marca de Stackline (la «S» de la app), incrustada en el documento. */
+    private static final String MARCA = marca();
 
     /** Las letras que trae la fuente del PDF; lo demás saldría como «#». */
     private static final Charset LETRAS = Charset.forName("windows-1252");
@@ -67,11 +78,12 @@ public class TablePdfService {
         this.tenant = tenant;
     }
 
-    public byte[] generar(ExportDtos.PdfRequest pedido) {
+    /** @param quien nombre de quien lo pide; vacío = no se dice */
+    public byte[] generar(ExportDtos.PdfRequest pedido, String quien) {
         validar(pedido);
         Empresa empresa = empresa(tenant.getCompanyId());
         String logo = empresa.logoUrl().isBlank() ? null : logos.logoIncrustado(empresa.logoUrl());
-        String html = xhtml(pedido, empresa, logo, ZonedDateTime.now(GUATEMALA));
+        String html = xhtml(pedido, empresa, logo, quien, ZonedDateTime.now(GUATEMALA));
         try {
             if (!turnos.tryAcquire(20, TimeUnit.SECONDS)) {
                 throw new IllegalStateException("Hay otros PDF generándose. Intenta de nuevo en un momento.");
@@ -115,6 +127,9 @@ public class TablePdfService {
             celdas += lista(b.rows()).size() * columnas;
         }
         if (filas == 0) throw mal("No hay datos que exportar.");
+        if (pedido != null && lista(pedido.filters()).size() > MAX_FILTROS) {
+            throw mal("El encabezado admite hasta " + MAX_FILTROS + " filtros.");
+        }
         if (bloques.size() > MAX_BLOQUES) throw mal("El PDF admite hasta " + MAX_BLOQUES + " tablas.");
         if (filas > MAX_FILAS || celdas > MAX_CELDAS) {
             throw mal(String.format(Locale.US, "Son %,d filas y es demasiado para un PDF. "
@@ -174,7 +189,7 @@ public class TablePdfService {
         }
     }
 
-    static String xhtml(ExportDtos.PdfRequest pedido, Empresa e, @Nullable String logo, ZonedDateTime ahora) {
+    static String xhtml(ExportDtos.PdfRequest pedido, Empresa e, @Nullable String logo, String quien, ZonedDateTime ahora) {
         boolean en = "en".equalsIgnoreCase(pedido.lang());
         List<ExportDtos.Block> bloques = lista(pedido.blocks()).stream().filter(b -> !lista(b.rows()).isEmpty()).toList();
         List<double[]> anchos = bloques.stream().map(TablePdfService::anchos).toList();
@@ -197,11 +212,20 @@ public class TablePdfService {
               table { border-collapse: collapse; }
               .enc { width: 100%%; border-bottom: 2px solid %s; }
               .enc td { vertical-align: middle; padding: 0 0 8px; }
+              .enc td.stackline { width: 110px; text-align: right; }
+              .stackline table { margin-left: auto; }
+              .stackline td { padding: 0; }
+              .marca { font-size: 10pt; font-weight: bold; padding-left: 5px !important; }
               .empresa { font-size: 12pt; font-weight: bold; }
               .contacto { font-size: 7.5pt; color: %s; margin-top: 2px; }
-              .titulo { font-size: 14pt; font-weight: bold; color: %s; text-align: right; }
-              .emitido { font-size: 7.5pt; color: %s; text-align: right; margin-top: 2px; }
-              .filtros { margin-top: 8px; color: %s; }
+              .reporte { width: 100%%; margin-top: 10px; }
+              .reporte td { vertical-align: top; padding: 0; }
+              .titulo { font-size: 15pt; font-weight: bold; color: %s; }
+              .nota { font-size: 8pt; color: %s; margin-top: 2px; }
+              .emitido { width: 190px; font-size: 7.5pt; color: %s; text-align: right; }
+              .filtros { width: 100%%; margin-top: 8px; table-layout: fixed; background: %s; page-break-inside: avoid; }
+              .filtros td { vertical-align: top; padding: 5px 8px; font-size: 8.5pt; word-wrap: break-word; }
+              .filtros .de { font-size: 7pt; color: %s; }
               .bloque { margin-top: 14px; }
               .corta { page-break-inside: avoid; }
               .datos { table-layout: fixed; -fs-table-paginate: paginate; }
@@ -213,6 +237,7 @@ public class TablePdfService {
               .datos .r { text-align: right; }
               .datos td.r { white-space: nowrap; }
               .datos tr.par td { background: #faf8f9; }
+              .datos tr.fuerte td { font-weight: bold; }
               .firma { width: 220px; margin: 60px auto 0; border-top: 1px solid %s; padding-top: 4px; text-align: center; page-break-inside: avoid; }
               .datos tr.total td { font-weight: bold; border-top: 1.5px solid %s; border-bottom: none; background: #ffffff; }
             </style></head>
@@ -220,7 +245,11 @@ public class TablePdfService {
               <table class="enc"><tr>
                 %s
                 <td><div class="empresa">%s</div><div class="contacto">%s</div></td>
-                <td style="width: 45%%"><div class="titulo">%s</div><div class="emitido">%s %s</div></td>
+                <td class="stackline"><table><tr><td>%s</td><td class="marca">Stackline</td></tr></table></td>
+              </tr></table>
+              <table class="reporte"><tr>
+                <td><div class="titulo">%s</div>%s</td>
+                <td class="emitido">%s %s%s</td>
               </tr></table>
               %s
             """.formatted(
@@ -230,17 +259,51 @@ public class TablePdfService {
                 en ? "Page" : "Página", en ? "of" : "de", MUTED,
                 hoja.puntos, INK,
                 e.primario(), MUTED, e.primario(), MUTED, MUTED,
+                QuotePdfService.tinte(e.primario(), 0.05), MUTED,
                 hoja.puntos - 0.5, e.primario(), QuotePdfService.tinte(e.primario(), 0.08),
                 hoja.puntos + 1.5, INK,
                 BORDER, INK, e.primario(),
                 logo == null ? "" : "<td style=\"width: 56px\">" + logo + "</td>",
-                texto(e.nombre()), contacto,
-                titulo, en ? "Generated on" : "Generado el", FECHA.format(ahora),
-                nulo(pedido.subtitle()).isBlank() ? "" : "<div class=\"filtros\">" + texto(pedido.subtitle()) + "</div>"));
+                texto(e.nombre()), contacto, MARCA,
+                titulo, nulo(pedido.subtitle()).isBlank() ? "" : "<div class=\"nota\">" + texto(pedido.subtitle()) + "</div>",
+                en ? "Generated on" : "Generado el", FECHA.format(ahora),
+                nulo(quien).isBlank() ? "" : "<br />" + (en ? "by " : "por ") + texto(quien),
+                filtros(pedido.filters(), hoja)));
 
         for (int i = 0; i < bloques.size(); i++) tabla(sb, bloques.get(i), anchos.get(i), hoja, titulo);
         if (!nulo(pedido.signature()).isBlank()) sb.append("<div class=\"firma\">").append(texto(pedido.signature())).append("</div>");
         return sb.append("</body></html>").toString();
+    }
+
+    /** Los filtros aplicados, cada uno con su nombre encima; los que vienen vacíos no ocupan lugar. */
+    private static String filtros(@Nullable List<ExportDtos.Filter> filtros, Hoja hoja) {
+        List<ExportDtos.Filter> utiles = lista(filtros).stream().filter(f -> f != null && !nulo(f.value()).isBlank()).toList();
+        if (utiles.isEmpty()) return "";
+        int porFila = Math.min(utiles.size(), hoja.acostada ? 4 : 3);
+        StringBuilder sb = new StringBuilder("<table class=\"filtros\">");
+        for (int i = 0; i < utiles.size(); i += porFila) {
+            sb.append("<tr>");
+            for (int j = i; j < i + porFila; j++) {
+                sb.append("<td>");
+                if (j < utiles.size()) {
+                    ExportDtos.Filter f = utiles.get(j);
+                    sb.append("<div class=\"de\">").append(texto(f.label())).append("</div>").append(texto(f.value()));
+                }
+                sb.append("</td>");
+            }
+            sb.append("</tr>");
+        }
+        return sb.append("</table>").toString();
+    }
+
+    private static String marca() {
+        try (InputStream in = TablePdfService.class.getResourceAsStream("/reportes/stackline.png")) {
+            if (in == null) return "";   // sin el archivo queda el nombre: no por eso se cae el reporte
+            return "<img src=\"data:image/png;base64," + Base64.getEncoder().encodeToString(in.readAllBytes())
+                    + "\" style=\"width: 22px; height: 22px\" alt=\"Stackline\" />";
+        } catch (IOException ex) {
+            return "";
+        }
     }
 
     private static void tabla(StringBuilder sb, ExportDtos.Block b, double[] anchos, Hoja hoja, String titulo) {
@@ -267,10 +330,10 @@ public class TablePdfService {
             sb.append(c.right() ? "<th class=\"r\">" : "<th>").append(texto(c.title())).append("</th>");
         }
         sb.append("</tr></thead><tbody>");
-        boolean par = false;
-        for (List<String> fila : b.rows()) {
-            fila(sb, par ? "par" : null, fila, columnas);
-            par = !par;
+        Set<Integer> fuertes = Set.copyOf(lista(b.strong()).stream().filter(Objects::nonNull).toList());
+        for (int i = 0; i < b.rows().size(); i++) {
+            String clases = (i % 2 == 1 ? "par" : "") + (fuertes.contains(i) ? " fuerte" : "");
+            fila(sb, clases.isBlank() ? null : clases.strip(), b.rows().get(i), columnas);
         }
         if (!lista(b.totals()).isEmpty()) fila(sb, "total", b.totals(), columnas);
         sb.append("</tbody></table></div>");
