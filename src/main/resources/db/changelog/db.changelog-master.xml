@@ -168,7 +168,11 @@
     <include file="changes/136_user_tours_salud.sql" relativeToChangelogFile="true"/>
     <include file="changes/137_salud_follow_up_answers.sql" relativeToChangelogFile="true"/>
     <include file="changes/138_user_tours_contabilidad.sql" relativeToChangelogFile="true"/>
+    <include file="changes/139_accounting_fixes.sql" relativeToChangelogFile="true"/>
+    <include file="changes/140_bank_entries.sql" relativeToChangelogFile="true"/>
     <include file="changes/141_user_tours_administracion.sql" relativeToChangelogFile="true"/>
+    <include file="changes/142_payroll_and_asset_entries.sql" relativeToChangelogFile="true"/>
+    <include file="changes/143_around_the_invoice.sql" relativeToChangelogFile="true"/>
 
     <!-- Catalog ingestion migrations keep their original paths because they
          may already be registered in the shared development database. -->

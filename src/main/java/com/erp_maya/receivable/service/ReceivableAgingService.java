@@ -1,5 +1,6 @@
 package com.erp_maya.receivable.service;
 
+import com.erp_maya.receivable.repository.ClientAdvanceRepository;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.receivable.dto.AgingDtos.Aging;
 import com.erp_maya.receivable.dto.AgingDtos.BucketRow;
@@ -38,9 +39,11 @@ public class ReceivableAgingService {
 
     private final CreditSaleRepository creditSales;
     private final PaymentRepository payments;
+    private final ClientAdvanceRepository advances;
     private final TenantContext tenant;
 
-    public ReceivableAgingService(CreditSaleRepository creditSales, PaymentRepository payments, TenantContext tenant) {
+    public ReceivableAgingService(CreditSaleRepository creditSales, PaymentRepository payments, ClientAdvanceRepository advances, TenantContext tenant) {
+        this.advances = advances;
         this.creditSales = creditSales;
         this.payments = payments;
         this.tenant = tenant;
@@ -82,6 +85,12 @@ public class ReceivableAgingService {
         for (Object[] r : payments.paidBySale(companyId)) {
             if (abiertos.contains((Long) r[0])) paidBySale.merge((Long) r[0], bd(r[1]), BigDecimal::add);
             else aFavor(unappliedByClient, unappliedNames, (Long) r[2], (String) r[3], bd(r[1]));
+        }
+        // El anticipo que se usó en una factura ya no está a cuenta: la baja a ella.
+        for (Object[] r : advances.appliedBySale(companyId)) {
+            if (!abiertos.contains((Long) r[0])) continue;
+            paidBySale.merge((Long) r[0], bd(r[2]), BigDecimal::add);
+            unappliedByClient.merge((Long) r[1], bd(r[2]).negate(), BigDecimal::add);
         }
         // Una nota baja el documento que modifica. La de una venta de contado
         // que se dejó a la cuenta del cliente es saldo a favor.

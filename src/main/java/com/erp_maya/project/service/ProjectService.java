@@ -2,6 +2,8 @@ package com.erp_maya.project.service;
 
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
+import com.erp_maya.costcenter.domain.CostCenter;
+import com.erp_maya.costcenter.repository.CostCenterRepository;
 import com.erp_maya.sequence.service.DocumentSequenceService;
 import com.erp_maya.accounting.service.PostingService;
 import com.erp_maya.accounting.service.PostingCase;
@@ -82,6 +84,8 @@ public class ProjectService {
     private final UserRepository users;
     private final AuthorizationGate gate;
     private final PostingService posting;
+    private final CostCenterRepository costCenters;
+    private final ProjectExpenseService expenses;
     private final TenantContext tenant;
 
     private final DocumentSequenceService sequences;
@@ -98,8 +102,11 @@ public class ProjectService {
                           UserRepository users, AuthorizationGate gate,
                           PostingService posting,
                           DocumentSequenceService sequences,
+                          CostCenterRepository costCenters, ProjectExpenseService expenses,
                           TenantContext tenant) {
+        this.expenses = expenses;
         this.sequences = sequences;
+        this.costCenters = costCenters;
         this.projects = projects;
         this.costs = costs;
         this.projectMaterials = projectMaterials;
@@ -156,7 +163,7 @@ public class ProjectService {
         p.setClientId(requireClient(req.clientId()).getId());
         p.setCode(req.code() != null && !req.code().isBlank() ? req.code().trim() : nextCode(companyId));
         p.setName(req.name().trim());
-        p.setCostCenterId(req.costCenterId());
+        p.setCostCenterId(centro(req.costCenterId()));
         p.setContractedAmount(req.contractedAmount() != null ? req.contractedAmount() : BigDecimal.ZERO);
         if (req.currency() != null && !req.currency().isBlank()) p.setCurrency(req.currency());
         p.setStartDate(req.startDate() != null ? req.startDate() : LocalDate.now());
@@ -167,6 +174,38 @@ public class ProjectService {
         // consumir bodega y acumular costos sin que nadie lo autorizara.
         p.setStatus("draft");
         return toResponse(projects.save(p), true);
+    }
+
+    /**
+     * El centro de costo al que se cargan sus ventas, compras y consumos. Vale de aquí
+     * en adelante: las partidas que ya se asentaron conservan el que tenían.
+     */
+    @Transactional
+    public ProjectDtos.Response setCostCenter(Long id, Long costCenterId) {
+        Project p = find(id);
+        if ("closed".equals(p.getStatus())) {
+            throw new IllegalStateException("El proyecto " + p.getCode() + " ya está cerrado.");
+        }
+        p.setCostCenterId(centro(costCenterId));
+        return toResponse(projects.update(p), true);
+    }
+
+    /** El mismo centro si sigue activo, o ninguno: la copia de un proyecto viejo no hereda uno desactivado. */
+    @Transactional
+    public Long activeCostCenter(@Nullable Long id) {
+        return id == null ? null : costCenters.findByIdAndCompanyId(id, tenant.getCompanyId())
+                .filter(c -> !Boolean.FALSE.equals(c.getActive())).map(CostCenter::getId).orElse(null);
+    }
+
+    /** Un centro de la empresa y activo: el desactivado ya no recibe movimientos. */
+    private Long centro(@Nullable Long id) {
+        if (id == null) return null;
+        CostCenter c = costCenters.findByIdAndCompanyId(id, tenant.getCompanyId())
+                .orElseThrow(() -> new ResourceNotFoundException("Centro de costo " + id + " no encontrado"));
+        if (Boolean.FALSE.equals(c.getActive())) {
+            throw new IllegalStateException("El centro de costo " + c.getCode() + " · " + c.getName() + " está desactivado.");
+        }
+        return id;
     }
 
     @Transactional
@@ -189,7 +228,11 @@ public class ProjectService {
         c.setCostDate(req.costDate() != null ? req.costDate() : LocalDate.now());
         c.setCreatedBy(userId);
         c.setAuthorizationId(autorizacion);
-        costs.save(c);
+        c = costs.save(c);
+        if (req.paidWith() != null) {
+            expenses.contabilizar(p, c, req);
+            costs.update(c);
+        }
         return toResponse(p, true);
     }
 
@@ -372,7 +415,8 @@ public class ProjectService {
     }
 
     /**
-     * Borra un gasto registrado a mano. El que viene de bodega o de una factura de
+     * Borra un gasto registrado a mano y devuelve lo que movió en contabilidad y en el
+     * banco. El que viene de bodega o de una factura de
      * proveedor no: quitarlo de aquí no devuelve el material ni reversa su partida.
      */
     @Transactional
@@ -386,6 +430,7 @@ public class ProjectService {
         if (!"open".equals(find(projectId).getStatus())) {
             throw new IllegalStateException("El proyecto ya no está abierto: sus gastos no se pueden borrar");
         }
+        expenses.deshacer(c);
         costs.delete(c);
     }
 
@@ -743,7 +788,7 @@ public class ProjectService {
                     c.getAmount(), c.getCostDate(), c.getQuantity(),
                     salida == null ? null : salida.getQuantity().negate().subtract(c.getQuantity()),
                     salida == null ? null : salida.getProduct().getUnit(),
-                    salida == null ? null : salida.getBranch().getName());
+                    salida == null ? null : salida.getBranch().getName(), c.getPaidWith());
         }).toList();
     }
 

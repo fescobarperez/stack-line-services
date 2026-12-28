@@ -1,5 +1,7 @@
 package com.erp_maya.pos.service;
 
+import com.erp_maya.accounting.service.PostingCase;
+import com.erp_maya.accounting.service.PostingService;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.company.domain.Branch;
@@ -20,6 +22,7 @@ import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Turnos de caja.
@@ -44,9 +47,11 @@ public class CashRegisterService {
     private final TenantContext tenant;
 
     private final SaleRepository sales;
+    private final PostingService posting;
 
     public CashRegisterService(CashRegisterRepository registers, CashPointRepository points,
-                               UserRepository users, SaleRepository sales, TenantContext tenant) {
+                               UserRepository users, SaleRepository sales, PostingService posting, TenantContext tenant) {
+        this.posting = posting;
         this.registers = registers;
         this.points = points;
         this.users = users;
@@ -173,7 +178,24 @@ public class CashRegisterService {
         r.setDifference(req.closingAmount().subtract(expectedCash));
         r.setClosedAt(Instant.now());
         r.setStatus("closed");
+        contabilizarDiferencia(r);
         return toResponse(registers.update(r));
+    }
+
+    /**
+     * Lo que faltó o sobró en la gaveta sale o entra de Caja con su partida. Sin ella, el
+     * saldo de Caja en contabilidad se quedaba con un dinero que ya nadie encuentra.
+     */
+    private void contabilizarDiferencia(CashRegister r) {
+        BigDecimal dif = r.getDifference();
+        if (dif.signum() == 0) return;
+        String caja = r.getCashPoint() != null ? r.getCashPoint().getName() : "Caja";
+        String quien = r.getUser() != null ? r.getUser().getName() : null;
+        posting.postCase(PostingCase.CAJA_DIFERENCIA, "cash_shift", r.getId(), posting.dateFor(r.getBusinessDate()),
+                (dif.signum() < 0 ? "Faltante" : "Sobrante") + " al cerrar " + caja + " · turno " + r.getId()
+                        + (quien == null ? "" : " · " + quien),
+                "TURNO-" + r.getId(), quien,
+                Map.of("faltante", dif.negate().max(BigDecimal.ZERO), "sobrante", dif.max(BigDecimal.ZERO)), null, null);
     }
 
     private CashRegister find(Long id) {

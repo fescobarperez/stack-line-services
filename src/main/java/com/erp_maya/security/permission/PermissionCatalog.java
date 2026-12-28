@@ -194,6 +194,8 @@ public final class PermissionCatalog {
             recurso("/api/quotes/charge-categories", "maintenance").lecturaLibre().administran("quotes"),
             recurso("/api/quote-conditions", "quotes").lecturaLibre().administran("maintenance"),
             recurso("/api/projects", "projects").leen("quotes", "reports", "purchases"),
+            // Las cuentas de banco solo para quien anota gastos, no para quien solo consulta proyectos.
+            ruta("GET", "/api/projects/expense-accounts", "projects|crear", "projects|editar"),
             recurso("/api/promotions", "promotions").lecturaLibre().editan("pos|crear"),
             ruta("POST", "/api/promotions/apply", "pos|ver", "promotions|ver", "quotes|ver", "billing|ver"),
 
@@ -226,13 +228,15 @@ public final class PermissionCatalog {
             recurso("/api/accounting/use-cases", "postingtemplates").leen("accounting"),
             recurso("/api/accounts", "accounting").leen(CONTABLES).leen("cxc", "cxp", "payroll", "fixedassets"),
             recurso("/api/journal-entries", "accounting").leen("ledger", "financials", "bankrec"),
+            // Deshace algo ya asentado: pide más que registrar.
+            ruta("POST", "/api/journal-entries/*/reverse", "accounting|editar"),
             recurso("/api/accounting-periods", "accounting").leen(CONTABLES).leen("payroll", "fixedassets"),
             // Reabrir deja cambiar cifras ya presentadas: pide más que cerrar.
             ruta("PUT", "/api/accounting-periods/*/reopen", "accounting|eliminar"),
             recurso("/api/bank-accounts", "banks").leen("bankrec", "cxc", "cxp"),
             recurso("/api/bank-accounts/*/reconciliations", "bankrec").leen("banks"),
             recurso("/api/budgets", "presupuestos").leen("accounting"),
-            recurso("/api/cost-centers", "costcenters").leen("accounting", "presupuestos", "payroll", "fixedassets"),
+            recurso("/api/cost-centers", "costcenters").leen("accounting", "presupuestos", "payroll", "fixedassets", "projects"),
 
             // ── Administración ──
             recurso("/api/branches", "maintenance").lecturaLibre().administran("config"),

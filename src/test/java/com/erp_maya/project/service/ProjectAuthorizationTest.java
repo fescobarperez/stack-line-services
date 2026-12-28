@@ -82,7 +82,7 @@ class ProjectAuthorizationTest {
                 repo(ProjectQuoteRepository.class, a -> conCotizacion ? List.of(enlace) : List.of()),
                 null, null, null, null, null, null,
                 repo(SaleRepository.class, a -> List.of(venta("400", "paid"), venta("900", "cancelled"))),
-                null, null, null, null, null, gate, null, null, tenant);
+                null, null, null, null, null, gate, null, null, null, null, tenant);
     }
 
     private static Sale venta(String total, String estado) {

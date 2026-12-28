@@ -36,4 +36,11 @@ public class JournalEntryController {
     public JournalEntryDtos.Response create(@Valid @Body JournalEntryDtos.Request request) {
         return service.create(request);
     }
+
+    /** Deshace una partida manual con su espejo. Responde la reversión. */
+    @Post("/{id}/reverse")
+    @Status(HttpStatus.CREATED)
+    public JournalEntryDtos.Response reverse(Long id, @Valid @Body JournalEntryDtos.ReverseRequest request) {
+        return service.reverse(id, request.reason());
+    }
 }

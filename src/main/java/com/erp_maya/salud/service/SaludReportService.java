@@ -95,7 +95,10 @@ public class SaludReportService {
                 .map(PatientPackage::getPrice).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal anticipos = credits
                 .findByCompanyIdAndKindAndCreatedAtGreaterThanEqualsAndCreatedAtLessThan(companyId, CajaRules.CR_ANTICIPO, desde, hasta)
-                .stream().map(SaludCredit::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+                .stream().map(SaludCredit::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add)
+                .add(credits.findByCompanyIdAndKindAndCreatedAtGreaterThanEqualsAndCreatedAtLessThan(
+                                companyId, CajaRules.CR_DEVUELTO, desde, hasta)   // negativos: lo que se devolvió
+                        .stream().map(SaludCredit::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add));
 
         return new CajaDtos.Report(from, to, CajaRules.totales(citas, cobros, paquetes, anticipos),
                 CajaRules.porDia(citas), CajaRules.porProfesional(citas), CajaRules.porServicio(cobros),

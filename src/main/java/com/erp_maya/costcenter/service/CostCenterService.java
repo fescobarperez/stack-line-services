@@ -1,5 +1,6 @@
 package com.erp_maya.costcenter.service;
 
+import com.erp_maya.accounting.service.AccountingReportService;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.costcenter.domain.CostCenter;
@@ -11,30 +12,41 @@ import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 @Singleton
 public class CostCenterService {
 
     private final CostCenterRepository centers;
     private final UserRepository users;
+    private final AccountingReportService reports;
     private final TenantContext tenant;
 
-    public CostCenterService(CostCenterRepository centers, UserRepository users, TenantContext tenant) {
+    public CostCenterService(CostCenterRepository centers, UserRepository users, AccountingReportService reports,
+                             TenantContext tenant) {
         this.centers = centers;
         this.users = users;
+        this.reports = reports;
         this.tenant = tenant;
     }
 
     @Transactional
     public List<CostCenterDtos.Response> list() {
+        Map<Long, BigDecimal> gastado = gastadoEsteMes();
         return centers.findByCompanyIdOrderByCode(tenant.getCompanyId())
-                .stream().map(CostCenterService::toResponse).toList();
+                .stream().map(c -> toResponse(c, gastado)).toList();
+    }
+
+    private Map<Long, BigDecimal> gastadoEsteMes() {
+        LocalDate inicio = LocalDate.now().withDayOfMonth(1);
+        return reports.spendingByCostCenter(inicio, inicio.plusMonths(1).minusDays(1));
     }
 
     @Transactional
     public CostCenterDtos.Response get(Long id) {
-        return toResponse(find(id));
+        return toResponse(find(id), gastadoEsteMes());
     }
 
     @Transactional
@@ -42,14 +54,14 @@ public class CostCenterService {
         CostCenter c = new CostCenter();
         c.setCompanyId(tenant.getCompanyId());
         apply(c, req);
-        return toResponse(centers.save(c));
+        return toResponse(centers.save(c), Map.of());
     }
 
     @Transactional
     public CostCenterDtos.Response update(Long id, CostCenterDtos.Request req) {
         CostCenter c = find(id);
         apply(c, req);
-        return toResponse(centers.update(c));
+        return toResponse(centers.update(c), gastadoEsteMes());
     }
 
     @Transactional
@@ -78,10 +90,10 @@ public class CostCenterService {
                 .orElseThrow(() -> new ResourceNotFoundException("Centro de costo " + id + " no encontrado"));
     }
 
-    private static CostCenterDtos.Response toResponse(CostCenter c) {
+    private static CostCenterDtos.Response toResponse(CostCenter c, Map<Long, BigDecimal> gastado) {
         User u = c.getResponsible();
         return new CostCenterDtos.Response(c.getId(), c.getCode(), c.getName(), c.getCostGroup(),
                 c.getCenterType(), u != null ? u.getId() : null, u != null ? u.getName() : null,
-                c.getBudget(), c.getActive());
+                c.getBudget(), c.getActive(), gastado.getOrDefault(c.getId(), BigDecimal.ZERO));
     }
 }

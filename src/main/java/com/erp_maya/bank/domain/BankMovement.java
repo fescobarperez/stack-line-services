@@ -15,7 +15,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 
-/** Movimiento bancario (depósito/retiro/transferencia/débito). */
+/** Un movimiento de una cuenta bancaria: positivo lo que entra, negativo lo que sale. */
 @Entity
 @Table(name = "bank_movements")
 public class BankMovement {
@@ -24,6 +24,12 @@ public class BankMovement {
     // por ellos (maya-ui, lib/movimientosBanco.js).
     public static final String DEPOSITO = "deposito";
     public static final String RETIRO = "retiro";
+    public static final String TRANSFERENCIA = "transferencia";
+    // Los que se anotan a mano porque no salen de otro documento.
+    public static final String COMISION = "comision";
+    public static final String INTERES = "interes";
+    public static final String CARGO = "cargo";
+    public static final String ABONO = "abono";
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -54,6 +60,10 @@ public class BankMovement {
 
     @Column(nullable = false)
     private Boolean reconciled = Boolean.FALSE;
+
+    /** La venta o la nota de crédito que lo dejó, para deshacerlo al anularla. */
+    @Column(name = "sale_id")
+    private Long saleId;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
@@ -88,4 +98,7 @@ public class BankMovement {
 
     public Boolean getReconciled() { return reconciled; }
     public void setReconciled(Boolean reconciled) { this.reconciled = reconciled; }
+
+    public Long getSaleId() { return saleId; }
+    public void setSaleId(Long saleId) { this.saleId = saleId; }
 }

@@ -1,5 +1,8 @@
 package com.erp_maya.pos.service;
 
+import com.erp_maya.salud.service.SaludInvoiceService;
+import com.erp_maya.receivable.service.ClientAdvanceService;
+import com.erp_maya.bank.service.SaleBankService;
 import com.erp_maya.accounting.domain.JournalEntry;
 import com.erp_maya.accounting.repository.JournalEntryRepository;
 import com.erp_maya.accounting.service.PostingCase;
@@ -74,6 +77,9 @@ public class SaleVoidService {
     private final CompanySettingRepository settings;
     private final CreditNoteRepository notes;
     private final SaleLoyaltyService loyalty;
+    private final SaleBankService banks;
+    private final ClientAdvanceService advances;
+    private final SaludInvoiceService salud;
     private final TenantContext tenant;
 
     public SaleVoidService(SaleRepository sales, PaymentRepository payments, PromotionUsageRepository promotionUsage,
@@ -81,7 +87,11 @@ public class SaleVoidService {
                            InventoryPostingService accounting,
                            JournalEntryRepository entries, PostingService posting, FelService fel,
                            CompanySettingRepository settings, CreditNoteRepository notes,
-                           SaleLoyaltyService loyalty, TenantContext tenant) {
+                           SaleLoyaltyService loyalty, SaleBankService banks, ClientAdvanceService advances,
+                           SaludInvoiceService salud, TenantContext tenant) {
+        this.banks = banks;
+        this.advances = advances;
+        this.salud = salud;
         this.loyalty = loyalty;
         this.sales = sales;
         this.payments = payments;
@@ -127,6 +137,11 @@ public class SaleVoidService {
         }
 
         User user = userId == null ? null : users.findByIdAndCompanyId(userId, companyId).orElse(null);
+
+        // Lo que esta factura le dio a un paciente: su anticipo, su paquete o sus citas
+        // cobradas. Va primero porque puede impedir la anulación.
+        if (SaleService.resta(s)) salud.notaAnulada(s, userId);
+        else salud.facturaAnulada(s, razon, userId);
 
         // Una nota de crédito se deshace al revés: lo devuelto vuelve a salir de
         // bodega y el dinero vuelve a contar en el turno.
@@ -190,6 +205,10 @@ public class SaleVoidService {
         // al mismo costo con que se movió. Si la venta es anterior a la 125 no lo tiene.
         accounting.costOfSale(InventoryPostingService.SALE_VOID, s.getId(), "Costo de la anulación " + doc, doc, cliente,
                 movidos, centro);
+
+        // Lo que entró o salió del banco, y el anticipo que la factura había usado.
+        banks.deshacer(s);
+        advances.liberar(s);
 
         promotionUsage.deleteByCompanyIdAndSaleId(companyId, s.getId());
         loyalty.anular(s);

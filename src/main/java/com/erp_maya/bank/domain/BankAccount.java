@@ -54,6 +54,14 @@ public class BankAccount {
 
     private String status = "active";
 
+    /** A esta cuenta entra lo cobrado con tarjeta. Una por empresa. */
+    @Column(name = "receives_card", nullable = false)
+    private boolean receivesCard;
+
+    /** A esta cuenta entran las transferencias de las ventas. Una por empresa. */
+    @Column(name = "receives_transfer", nullable = false)
+    private boolean receivesTransfer;
+
     @Column(name = "opened_date")
     private LocalDate openedDate;
 
@@ -113,4 +121,10 @@ public class BankAccount {
 
     public Account getGlAccount() { return glAccount; }
     public void setGlAccount(Account glAccount) { this.glAccount = glAccount; }
+
+    public boolean isReceivesCard() { return receivesCard; }
+    public void setReceivesCard(boolean receivesCard) { this.receivesCard = receivesCard; }
+
+    public boolean isReceivesTransfer() { return receivesTransfer; }
+    public void setReceivesTransfer(boolean receivesTransfer) { this.receivesTransfer = receivesTransfer; }
 }

@@ -46,6 +46,8 @@ public final class CajaRules {
     public static final String CR_ANTICIPO = "anticipo";
     public static final String CR_APLICADO = "aplicado";
     public static final String CR_REVERSO = "reverso";
+    /** El anticipo que se le devolvió al anular o acreditar su factura. */
+    public static final String CR_DEVUELTO = "devuelto";
 
     // Plan de tratamiento
     public static final String PLAN_ACTIVO = "activo";

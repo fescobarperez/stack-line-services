@@ -39,7 +39,7 @@ class ProjectCostProgressTest {
         tenant.setCompanyId(7L);
         ProjectService s = new ProjectService(repo(ProjectRepositories.Projects.class, datos), repo(ProjectRepositories.Costs.class, datos),
                 null, repo(QuoteRepository.class, datos), repo(ProjectQuoteRepository.class, datos), repo(QuoteChargeRepository.class, datos),
-                null, null, null, null, null, null, null, null, null, null, null, null, null, null, tenant);
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, tenant);
 
         List<ProjectDtos.CostProgress> l = s.costProgress();
 

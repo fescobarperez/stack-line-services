@@ -76,7 +76,8 @@ public class BudgetService {
         budget.setCompanyId(companyId);
         budget.setYear(req.year());
         budget.setName(req.name());
-        budget.setStatus(req.status() != null ? req.status() : "draft");
+        // «vigente» es como lo mandaba la pantalla antes.
+        budget.setStatus(req.status() == null ? "draft" : "vigente".equals(req.status()) ? "active" : req.status());
 
         if (req.lines() != null) {
             for (BudgetDtos.LineRequest lr : req.lines()) {
@@ -85,6 +86,14 @@ public class BudgetService {
         }
         recomputeTotal(budget);
         return toResponse(budgets.save(budget));
+    }
+
+    /** Pone en vigor un borrador. Si ya lo está, no cambia nada. */
+    @Transactional
+    public BudgetDtos.Response activate(Long id) {
+        Budget budget = editable(id);
+        budget.setStatus("active");
+        return toResponse(budget);
     }
 
     @Transactional

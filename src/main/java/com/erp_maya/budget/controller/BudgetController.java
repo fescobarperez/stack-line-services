@@ -39,6 +39,12 @@ public class BudgetController {
         return service.create(request);
     }
 
+    /** Pone en vigor un borrador. */
+    @Put("/{id}/activate")
+    public BudgetDtos.Response activate(Long id) {
+        return service.activate(id);
+    }
+
     @Post("/{id}/lines")
     @Status(HttpStatus.CREATED)
     public BudgetDtos.LineResponse addLine(Long id, @Valid @Body BudgetDtos.LineRequest request) {

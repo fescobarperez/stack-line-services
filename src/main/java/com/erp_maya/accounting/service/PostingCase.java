@@ -83,14 +83,61 @@ public enum PostingCase {
             null,
             ejemplo("costo", "100.00")),
 
+    /**
+     * La tarjeta y la transferencia no se quedan en la gaveta: si la empresa dice a
+     * qué cuenta bancaria entran, salen de Caja hacia ese banco. Va aparte de la
+     * venta para que valga con cualquier plantilla de venta. Negativo al devolver.
+     */
+    POS_COBRO_BANCO("pos.cobro_banco", "Cobro con tarjeta o transferencia", "Ventas",
+            List.of(new Amount("monto", "Lo que entra al banco")),
+            "Cuenta contable del banco",
+            ejemplo("monto", "100.00")),
+
+    /** Lo que faltó o sobró en la gaveta al cerrar el turno. */
+    CAJA_DIFERENCIA("caja.diferencia", "Diferencia al cerrar la caja", "Ventas",
+            List.of(new Amount("faltante", "Lo que faltó"), new Amount("sobrante", "Lo que sobró")),
+            null,
+            ejemplo("faltante", "100.00", "sobrante", "40.00")),
+
     CXC_COBRO("cxc.cobro", "Cobro de cliente", "Cobros y pagos",
             List.of(new Amount("monto", "Monto cobrado")),
             "Caja o banco donde entró el dinero",
             ejemplo("monto", "100.00")),
 
+    /** Lo que paga un cliente que no debe nada: se le debe a él hasta que se le factura. */
+    CXC_ANTICIPO("cxc.anticipo", "Anticipo de cliente", "Cobros y pagos",
+            List.of(new Amount("monto", "Monto del anticipo")),
+            "Caja o banco donde entró el dinero",
+            ejemplo("monto", "100.00")),
+
+    /** El anticipo baja lo que el cliente debe de la factura que se le emite. Negativo si se anula. */
+    CXC_ANTICIPO_APLICADO("cxc.anticipo_aplicado", "Anticipo aplicado a una factura", "Cobros y pagos",
+            List.of(new Amount("monto", "Anticipo que se usa")),
+            null,
+            ejemplo("monto", "100.00")),
+
     CXP_PAGO("cxp.pago", "Pago a proveedor", "Cobros y pagos",
             List.of(new Amount("monto", "Monto pagado")),
             "Caja o banco de donde salió el dinero",
+            ejemplo("monto", "100.00")),
+
+    /**
+     * Lo que ya había en el banco al darlo de alta. Como la existencia inicial, no
+     * es un ingreso: entra contra el patrimonio. Negativo si estaba en sobregiro.
+     */
+    BANCO_SALDO_INICIAL("banco.saldo_inicial", "Saldo inicial de una cuenta bancaria", "Bancos",
+            List.of(new Amount("saldo", "Saldo inicial")),
+            "Cuenta contable del banco",
+            ejemplo("saldo", "100.00")),
+
+    BANCO_COMISION("banco.comision", "Comisión del banco", "Bancos",
+            List.of(new Amount("monto", "Lo que cobró el banco")),
+            "Cuenta contable del banco",
+            ejemplo("monto", "100.00")),
+
+    BANCO_INTERES("banco.interes", "Interés ganado en el banco", "Bancos",
+            List.of(new Amount("monto", "Lo que pagó el banco")),
+            "Cuenta contable del banco",
             ejemplo("monto", "100.00")),
 
     /**
@@ -148,6 +195,13 @@ public enum PostingCase {
             null,
             ejemplo("costo", "100.00")),
 
+    /** Un gasto anotado en el proyecto y pagado en ese momento. Los tipos suman el total. */
+    PROYECTO_GASTO("proyecto.gasto", "Gasto del proyecto", "Proyectos",
+            List.of(new Amount("gasto", "Total del gasto"), new Amount("mano_obra", "Mano de obra"),
+                    new Amount("material", "Material"), new Amount("compra", "Compra"), new Amount("otros", "Otros")),
+            "Caja o banco de donde salió el dinero",
+            ejemplo("gasto", "100.00", "mano_obra", "40.00", "material", "30.00", "compra", "20.00", "otros", "10.00")),
+
     /**
      * Insumos usados en una cita de Salud, al cerrar su lista: salen del
      * inventario al costo promedio. Al reabrir la lista se reversa.
@@ -155,7 +209,33 @@ public enum PostingCase {
     SALUD_CONSUMO("salud.consumo", "Consumo de insumos en la cita", "Salud",
             List.of(new Amount("costo", "Costo de los insumos")),
             null,
-            ejemplo("costo", "100.00"));
+            ejemplo("costo", "100.00")),
+
+    /**
+     * La planilla de un mes, al cerrarla: lo que cuesta es gasto y lo que falta
+     * pagar queda por pagar. El pago de los sueldos y el del IGSS y la SAT bajan
+     * esas cuentas después, cuando salen del banco.
+     */
+    PLANILLA_CIERRE("planilla.cierre", "Cierre de planilla", "Planilla",
+            List.of(new Amount("sueldos", "Salarios base"), new Amount("bonificacion", "Bonificación incentivo"),
+                    new Amount("igss_laboral", "IGSS que se descuenta al empleado"),
+                    new Amount("igss_patronal", "IGSS que paga la empresa"),
+                    new Amount("isr", "ISR que se retiene"), new Amount("liquido", "Líquido a pagar")),
+            null,
+            // sueldos + bonificación = líquido + IGSS laboral + ISR
+            ejemplo("sueldos", "10000.00", "bonificacion", "250.00", "igss_laboral", "483.00",
+                    "igss_patronal", "1067.00", "isr", "225.85", "liquido", "9541.15")),
+
+    /** Lo que perdieron de valor en el mes los activos fijos. Las categorías suman el total. */
+    ACTIVOS_DEPRECIACION("activos.depreciacion", "Depreciación del mes", "Activos fijos",
+            List.of(new Amount("depreciacion", "Total del mes"),
+                    new Amount("edificios", "Edificios e instalaciones"), new Amount("maquinaria", "Maquinaria y equipo"),
+                    new Amount("vehiculos", "Vehículos"), new Amount("mobiliario", "Mobiliario y equipo"),
+                    new Amount("computo", "Equipo de cómputo"), new Amount("herramientas", "Herramientas y utensilios"),
+                    new Amount("otros", "Otros activos")),
+            null,
+            ejemplo("depreciacion", "280.00", "edificios", "10.00", "maquinaria", "20.00", "vehiculos", "30.00",
+                    "mobiliario", "40.00", "computo", "50.00", "herramientas", "60.00", "otros", "70.00"));
 
     /** Un monto que el caso de uso entrega a la plantilla. */
     public record Amount(String key, String label) {}

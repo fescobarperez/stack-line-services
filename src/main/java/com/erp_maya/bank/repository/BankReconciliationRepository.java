@@ -9,5 +9,7 @@ import java.util.List;
 @Repository
 public interface BankReconciliationRepository extends JpaRepository<BankReconciliation, Long> {
 
-    List<BankReconciliation> findByCompanyIdAndBankAccountIdOrderByStatementDateDesc(Long companyId, Long bankAccountId);
+    List<BankReconciliation> findByCompanyIdAndBankAccountIdOrderByStatementDateDescAndIdDesc(Long companyId, Long bankAccountId);
+
+    List<BankReconciliation> findByCompanyIdOrderByStatementDateDescAndIdDesc(Long companyId);
 }

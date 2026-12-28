@@ -13,7 +13,11 @@ import java.util.Optional;
 @Repository
 public interface PurchaseInvoiceRepository extends JpaRepository<PurchaseInvoice, Long> {
 
-    Page<PurchaseInvoice> findByCompanyIdOrderByInvoiceDateDescAndIdDesc(Long companyId, Pageable pageable);
+    /** Las más recientes primero, ya con su proveedor y su orden: una sola consulta por página. */
+    @Query(value = "SELECT i FROM PurchaseInvoice i JOIN FETCH i.supplier LEFT JOIN FETCH i.purchaseOrder "
+            + "WHERE i.companyId = :companyId ORDER BY i.invoiceDate DESC, i.id DESC",
+           countQuery = "SELECT COUNT(i) FROM PurchaseInvoice i WHERE i.companyId = :companyId")
+    Page<PurchaseInvoice> recientes(Long companyId, Pageable pageable);
 
     Optional<PurchaseInvoice> findByIdAndCompanyId(Long id, Long companyId);
 

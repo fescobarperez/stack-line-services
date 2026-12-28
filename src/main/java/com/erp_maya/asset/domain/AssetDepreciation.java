@@ -43,6 +43,10 @@ public class AssetDepreciation {
     @Column(name = "book_value")
     private BigDecimal bookValue;
 
+    /** La partida del mes. Null en las cuotas de antes, que no dejaban partida. */
+    @Column(name = "journal_entry_id")
+    private Long journalEntryId;
+
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
     private Instant createdAt;
@@ -67,4 +71,7 @@ public class AssetDepreciation {
 
     public BigDecimal getBookValue() { return bookValue; }
     public void setBookValue(BigDecimal bookValue) { this.bookValue = bookValue; }
+
+    public Long getJournalEntryId() { return journalEntryId; }
+    public void setJournalEntryId(Long journalEntryId) { this.journalEntryId = journalEntryId; }
 }

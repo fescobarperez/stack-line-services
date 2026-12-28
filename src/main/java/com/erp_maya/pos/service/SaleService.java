@@ -1,5 +1,7 @@
 package com.erp_maya.pos.service;
 
+import com.erp_maya.receivable.service.ClientAdvanceService;
+import com.erp_maya.bank.service.SaleBankService;
 import com.erp_maya.catalog.domain.Product;
 import com.erp_maya.catalog.repository.ProductRepository;
 import com.erp_maya.common.ResourceNotFoundException;
@@ -87,6 +89,8 @@ public class SaleService {
     private final SaleDiscountPolicy discountPolicy;
     private final ClientCreditPolicy creditPolicy;
     private final SaleLoyaltyService loyalty;
+    private final SaleBankService banks;
+    private final ClientAdvanceService advances;
     private final TenantContext tenant;
 
     public SaleService(SaleRepository sales, ProductRepository products, BranchRepository branches,
@@ -95,7 +99,10 @@ public class SaleService {
                        StockService stockService, InventoryPostingService accounting, FelService fel, TenantContext tenant,
                        TaxService taxService, ProjectRepositories.Projects projects,
                        ProjectService projectService, SaleDiscountPolicy discountPolicy, DocumentSequenceService sequences,
-                       PostingService posting, ClientCreditPolicy creditPolicy, SaleLoyaltyService loyalty) {
+                       PostingService posting, ClientCreditPolicy creditPolicy, SaleLoyaltyService loyalty,
+                       SaleBankService banks, ClientAdvanceService advances) {
+        this.banks = banks;
+        this.advances = advances;
         this.creditPolicy = creditPolicy;
         this.loyalty = loyalty;
         this.posting = posting;
@@ -359,6 +366,10 @@ public class SaleService {
         }
 
         contabilizar(saved);
+        // La tarjeta y la transferencia, al banco que las recibe; al crédito, lo que el
+        // cliente ya había adelantado baja lo que debe de esta factura.
+        if (!saved.isCredit()) banks.registrar(saved, medios(saved, saved.getTotal()));
+        advances.aplicar(saved);
         // Lo que costó lo vendido, aparte: su propia partida y su propia plantilla.
         accounting.costOfSale(InventoryPostingService.SALE, saved.getId(), "Costo de la venta " + saved.getDocNumber(),
                 saved.getDocNumber(), saved.getClient() != null ? saved.getClient().getName() : null, salidas,

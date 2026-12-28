@@ -31,9 +31,9 @@ class ProjectDetailTest {
 
         assertEquals(List.of(
                 new ProjectDtos.CostResponse(1L, "material", 159L, "Tabla de pino × 6", new BigDecimal("333.00"), LocalDate.of(2026, 12, 23),
-                        null, null, null, null),
+                        null, null, null, null, null),
                 new ProjectDtos.CostResponse(2L, "labor", null, "Mano de obra", new BigDecimal("750.00"), LocalDate.of(2026, 12, 20),
-                        null, null, null, null)),
+                        null, null, null, null, null)),
                 detalle.costs());
         assertEquals(new BigDecimal("1083.00"), detalle.executed());
     }
@@ -62,7 +62,7 @@ class ProjectDetailTest {
                 repo(ProjectMaterialRepositories.Materials.class, List.of()), null, repo(ProjectQuoteRepository.class, List.of()), null, null,
                 repo(ClientRepository.class, List.of()), repo(PaymentRepository.class, List.of()), repo(PurchaseOrderRepository.class, List.of()),
                 repo(PurchaseInvoiceRepository.class, List.of()), repo(SaleRepository.class, List.of()),
-                null, null, null, null, null, null, null, null, tenant);
+                null, null, null, null, null, null, null, null, null, null, tenant);
     }
 
     private static ProjectCost gasto(Long id, String origen, Long referencia, String descripcion, String monto, LocalDate fecha) {

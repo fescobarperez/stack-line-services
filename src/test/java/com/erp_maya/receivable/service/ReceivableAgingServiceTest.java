@@ -3,6 +3,7 @@ package com.erp_maya.receivable.service;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.receivable.dto.AgingDtos.Aging;
 import com.erp_maya.receivable.repository.CreditSaleRepository;
+import com.erp_maya.receivable.repository.ClientAdvanceRepository;
 import com.erp_maya.receivable.repository.PaymentRepository;
 import org.junit.jupiter.api.Test;
 
@@ -54,6 +55,20 @@ class ReceivableAgingServiceTest {
         assertEquals("Hotel", a.byClient().get(0).clientName());
     }
 
+    @Test
+    void elAnticipoAplicadoBajaSuFacturaYYaNoEstaAFavor() {
+        factura(1L, "1000");
+        aCuenta.add(new Object[]{29L, "Hotel", n("400")});
+        aplicados.add(new Object[]{1L, 29L, n("300")});
+        aplicados.add(new Object[]{55L, 29L, n("90")});   // de una factura que ya no está abierta
+        Aging a = saldos();
+        igual("700", a.invoices().get(0).outstanding());
+        igual("100", a.unapplied());
+        igual("600", a.netReceivable());   // el neto no cambia: 1,000 − 400
+    }
+
+    private final List<Object[]> aplicados = new ArrayList<>();
+
     private void factura(Long id, String total) {
         facturas.add(new Object[]{id, "FAC-" + id, 29L, "Hotel", Instant.now(), n(total), LocalDate.now().plusDays(30)});
     }
@@ -65,7 +80,7 @@ class ReceivableAgingServiceTest {
     private Aging saldos() {
         CreditSaleRepository ventas = repo(CreditSaleRepository.class);
         PaymentRepository pagos = repo(PaymentRepository.class);
-        return new ReceivableAgingService(ventas, pagos, new TenantContext() {
+        return new ReceivableAgingService(ventas, pagos, repo(ClientAdvanceRepository.class), new TenantContext() {
             @Override public Long getCompanyId() { return 7L; }
         }).aging();
     }
@@ -77,6 +92,7 @@ class ReceivableAgingServiceTest {
             case "creditNotes" -> notas;
             case "paidBySale" -> abonos;
             case "unappliedByClient" -> aCuenta;
+            case "appliedBySale" -> aplicados;
             default -> throw new AssertionError(m.getName());
         });
     }

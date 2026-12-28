@@ -288,7 +288,7 @@ class NotificationServiceTest {
         InventoryAlertService alertas = new InventoryAlertService(null, null, null, null, null, null, null, null) {
             @Override public StockDtos.AlertReport alerts() { return new StockDtos.AlertReport(inventario, 0, List.of()); }
         };
-        ReceivableAgingService cobros = new ReceivableAgingService(null, null, null) {
+        ReceivableAgingService cobros = new ReceivableAgingService(null, null, null, null) {
             @Override public AgingDtos.Aging aging() {
                 return new AgingDtos.Aging(BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0, 0, List.of(), List.of(), List.of());
             }
@@ -306,8 +306,8 @@ class NotificationServiceTest {
             s.setSettingValue(e.getValue());
             return s;
         }).toList());
-        ProjectService proyectos = new ProjectService(null, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null, null, null, null, null) {
+        ProjectService proyectos = new ProjectService(null, null, null, null, null, null, null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null, null, null) {
             @Override public List<ProjectDtos.CostProgress> costProgress() { calculosDeCosto++; return costos; }
         };
         BudgetService presupuestos = new BudgetService(null, null, null, null, null) {

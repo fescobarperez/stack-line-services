@@ -20,6 +20,7 @@ import io.micronaut.data.model.Pageable;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -42,11 +43,14 @@ public class PaymentService {
     private final BankService banks;
     private final CashAccountService cash;
     private final PostingService posting;
+    private final ClientAdvanceService advances;
     private final TenantContext tenant;
 
     public PaymentService(PaymentRepository payments, ClientRepository clients,
                           SaleRepository sales, DocumentSequenceService sequences,
-                          BankService banks, CashAccountService cash, PostingService posting, TenantContext tenant) {
+                          BankService banks, CashAccountService cash, PostingService posting,
+                          ClientAdvanceService advances, TenantContext tenant) {
+        this.advances = advances;
         this.cash = cash;
         this.posting = posting;
         this.sequences = sequences;
@@ -79,9 +83,9 @@ public class PaymentService {
     public PaymentDtos.Destinations destinations(PostingCase useCase) {
         return new PaymentDtos.Destinations(
                 banks.list().stream().filter(b -> b.status() == null || "active".equals(b.status()))
-                        .map(b -> new PaymentDtos.Destination(b.id(), null, nombreDeBanco(b))).toList(),
+                        .map(b -> new PaymentDtos.Destination(b.id(), null, nombreDeBanco(b), banks.foreignCurrency(b.currency()))).toList(),
                 cash.list(useCase).stream()
-                        .map(a -> new PaymentDtos.Destination(a.getId(), a.getCode(), a.getName())).toList());
+                        .map(a -> new PaymentDtos.Destination(a.getId(), a.getCode(), a.getName(), null)).toList());
     }
 
     private static String nombreDeBanco(BankDtos.AccountResponse b) {
@@ -120,6 +124,10 @@ public class PaymentService {
         }
         p.setBankAccountId(req.bankAccountId());
 
+        // Lo que paga sin deberlo no baja sus cuentas por cobrar: es un anticipo.
+        BigDecimal anticipo = p.getSale() != null ? BigDecimal.ZERO
+                : advances.anticipoDe(client.getId(), p.getProjectId(), p.getAmount());
+
         // El recibo es el papel que se le entrega al cliente por este abono.
         // Se numera dentro de la misma transacción: si el cobro falla, el
         // correlativo se devuelve con el rollback y no queda un hueco.
@@ -131,7 +139,7 @@ public class PaymentService {
         // anotarlo aparte, que es como los dos saldos terminan discrepando.
         if (needsBank) {
             var mov = banks.addMovement(req.bankAccountId(), new BankDtos.MovementRequest(
-                    req.amount(), BankMovement.DEPOSITO,
+                    banks.amountFor(req.bankAccountId(), req.amount(), req.bankAmount()), BankMovement.DEPOSITO,
                     "Cobro " + saved.getReceiptNumber() + " · " + client.getName(),
                     req.reference() != null && !req.reference().isBlank()
                             ? req.reference() : saved.getReceiptNumber(),
@@ -140,7 +148,7 @@ public class PaymentService {
             payments.update(saved);
         }
 
-        contabilizar(saved, client.getName(), req.cashAccountId());
+        contabilizar(saved, client.getName(), req.cashAccountId(), anticipo);
 
         // Antes aquí se restaba `client.balance`. Ya no: el saldo se deriva en
         // v_client_balance (046). Mantener además un contador era tener dos
@@ -153,14 +161,15 @@ public class PaymentService {
      * Lleva el cobro al libro mayor.
      *
      *   Caja o Bancos   débito   el monto
-     *   Clientes                 crédito el monto
+     *   Clientes                 crédito lo que debía
+     *   Anticipos de clientes    crédito lo que pagó sin deberlo, en su propia partida
      *
      * Es lo que pediste cuando hablamos de contabilidad: el cobro genera su
      * propio asiento, parcial o total, en vez de esperar a que la factura se
      * salde. Sin IVA: ese ya lo devengó la factura al emitirse, y volver a
      * registrarlo aquí lo pagaría dos veces.
      */
-    private void contabilizar(Payment p, String clientName, Long cashAccountId) {
+    private void contabilizar(Payment p, String clientName, Long cashAccountId, BigDecimal anticipo) {
         if (p.getAmount() == null || p.getAmount().signum() == 0) return;
 
         String ref = p.getReceiptNumber();
@@ -172,23 +181,15 @@ public class PaymentService {
         // usuario eligió, o la de respaldo de la plantilla si no eligió ninguna.
         if (p.getBankAccountId() == null) cash.require(PostingCase.CXC_COBRO, cashAccountId);
         Long documentAccountId = p.getBankAccountId() != null
-                ? cuentaContableDelBanco(p.getBankAccountId())
+                ? banks.glAccountFor(p.getBankAccountId())
                 : cashAccountId;
 
-        posting.postCase(PostingCase.CXC_COBRO, "payment", p.getId(), p.getPaymentDate(), desc, ref, clientName,
-                Map.of("monto", p.getAmount()), documentAccountId, null);
-    }
-
-    /**
-     * La cuenta contable de una cuenta bancaria. Si no tiene, la de la clave
-     * posting.bank; si tampoco hay, se detiene: un depósito contabilizado en
-     * caja descuadra la conciliación del banco sin que nadie lo note.
-     */
-    private Long cuentaContableDelBanco(Long bankAccountId) {
-        Long gl = banks.get(bankAccountId).glAccountId();
-        if (gl != null) return gl;
-        return posting.accountIdForKey("posting.bank").orElseThrow(() -> new IllegalStateException(
-                "La cuenta bancaria no tiene cuenta contable asignada. Asígnala en Bancos y Cuentas."));
+        BigDecimal cobrado = p.getAmount().subtract(anticipo);
+        if (cobrado.signum() != 0) {
+            posting.postCase(PostingCase.CXC_COBRO, "payment", p.getId(), p.getPaymentDate(), desc, ref, clientName,
+                    Map.of("monto", cobrado), documentAccountId, null);
+        }
+        advances.recibir(p, anticipo, "Anticipo " + ref + " · " + clientName, clientName, documentAccountId);
     }
 
     /**

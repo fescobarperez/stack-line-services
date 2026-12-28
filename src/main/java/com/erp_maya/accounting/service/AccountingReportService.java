@@ -3,6 +3,7 @@ package com.erp_maya.accounting.service;
 import com.erp_maya.accounting.domain.Account;
 import com.erp_maya.accounting.domain.AccountingPeriod;
 import com.erp_maya.accounting.dto.AccountAggregate;
+import com.erp_maya.accounting.dto.AccountMonthAggregate;
 import com.erp_maya.accounting.dto.AccountingReportDtos.BalanceSheet;
 import com.erp_maya.accounting.dto.AccountingReportDtos.IncomeStatement;
 import com.erp_maya.accounting.dto.AccountingReportDtos.StatementLine;
@@ -172,10 +173,37 @@ public class AccountingReportService {
                 totalIncome, totalExpenses, totalIncome.subtract(totalExpenses));
     }
 
-    /** La naturaleza de cada clase del catálogo (su cuenta de nivel 1). */
+    /**
+     * Los costos y gastos que se cargaron a cada centro de costo entre dos fechas del
+     * mismo año. Las ventas de un centro no son gasto y no entran.
+     */
+    @Transactional
+    public Map<Long, BigDecimal> spendingByCostCenter(LocalDate desde, LocalDate hasta) {
+        Long companyId = tenant.getCompanyId();
+        List<AccountMonthAggregate> movidos = lines.aggregateByAccountAndMonth(companyId, desde, hasta).stream()
+                .filter(m -> m.costCenterId() != null && !"draft".equals(m.status())).toList();
+        if (movidos.isEmpty()) return Map.of();
+
+        List<Account> plan = accounts.findByCompanyIdOrderByCode(companyId);
+        Map<Character, String> natures = classNatures(plan);
+        Map<Long, StatementGroup> grupos = new HashMap<>();
+        for (Account a : plan) grupos.put(a.getId(), group(a.getCode(), natures));
+        Map<Long, BigDecimal> gastado = new HashMap<>();
+        for (AccountMonthAggregate m : movidos) {
+            if (grupos.get(m.accountId()) != StatementGroup.EXPENSE) continue;
+            gastado.merge(m.costCenterId(), StatementGroup.EXPENSE.amount(nz(m.debit()), nz(m.credit())), BigDecimal::add);
+        }
+        return gastado;
+    }
+
     private Map<Character, String> classNatures(Long companyId) {
+        return classNatures(accounts.findByCompanyIdOrderByCode(companyId));
+    }
+
+    /** La naturaleza de cada clase del catálogo (su cuenta de nivel 1). */
+    private static Map<Character, String> classNatures(List<Account> plan) {
         Map<Character, String> natures = new HashMap<>();
-        for (Account a : accounts.findByCompanyIdOrderByCode(companyId)) {
+        for (Account a : plan) {
             if (a.getCode() != null && a.getCode().length() == 1) {
                 natures.put(a.getCode().charAt(0), a.getNormalBalance());
             }
@@ -184,7 +212,10 @@ public class AccountingReportService {
     }
 
     private static StatementGroup group(AccountAggregate a, Map<Character, String> natures) {
-        String code = a.code();
+        return group(a.code(), natures);
+    }
+
+    private static StatementGroup group(String code, Map<Character, String> natures) {
         return StatementGroup.of(code, code == null || code.isEmpty() ? null : natures.get(code.charAt(0)));
     }
 

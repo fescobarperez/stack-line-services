@@ -97,6 +97,7 @@ class PermissionCatalogTest {
     @Test
     void ganaLaReglaMasEspecifica() {
         assertEquals(List.of("billing|eliminar"), pide("POST", "/api/sales/9/void"));
+        assertEquals(List.of("accounting|editar"), pide("POST", "/api/journal-entries/9/reverse"));
         assertEquals(List.of("config|editar"), pide("POST", "/api/company/mail-settings/test"));
         assertEquals(List.of("config|ver", "billing|ver"), pide("GET", "/api/company/fel-settings"));
         assertEquals("bankrec|crear", pide("POST", "/api/bank-accounts/1/reconciliations").get(0));

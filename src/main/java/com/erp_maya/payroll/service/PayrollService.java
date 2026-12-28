@@ -1,5 +1,7 @@
 package com.erp_maya.payroll.service;
 
+import com.erp_maya.accounting.service.PostingCase;
+import com.erp_maya.accounting.service.PostingService;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.payroll.domain.Employee;
@@ -13,8 +15,12 @@ import jakarta.transaction.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Períodos de nómina y su procesamiento. Cálculo según legislación de Guatemala:
@@ -37,9 +43,12 @@ public class PayrollService {
 
     private final PayrollPeriodRepository periods;
     private final EmployeeRepository employees;
+    private final PostingService posting;
     private final TenantContext tenant;
 
-    public PayrollService(PayrollPeriodRepository periods, EmployeeRepository employees, TenantContext tenant) {
+    public PayrollService(PayrollPeriodRepository periods, EmployeeRepository employees,
+                          PostingService posting, TenantContext tenant) {
+        this.posting = posting;
         this.periods = periods;
         this.employees = employees;
         this.tenant = tenant;
@@ -76,9 +85,28 @@ public class PayrollService {
         return toResponse(processEntries(find(id)));
     }
 
+    /**
+     * Cierra la planilla y deja su partida (PostingCase.PLANILLA_CIERRE) con la
+     * fecha del último día del mes. Es de una sola vez: cerrada, ya no se
+     * reprocesa ni se vuelve a contabilizar.
+     */
     @Transactional
     public PayrollDtos.PeriodResponse close(Long id) {
         PayrollPeriod period = find(id);
+        if ("closed".equals(period.getStatus())) {
+            throw new IllegalStateException("Esta planilla ya está cerrada.");
+        }
+        if (!"processed".equals(period.getStatus())) {
+            throw new IllegalStateException("Primero genera la planilla: todavía no tiene los sueldos calculados.");
+        }
+        if (period.getEntries().isEmpty()) {
+            throw new IllegalStateException("Esta planilla no tiene empleados: no hay nada que cerrar.");
+        }
+        LocalDate finDeMes = period.getYear() != null && period.getMonth() != null
+                ? YearMonth.of(period.getYear(), period.getMonth()).atEndOfMonth() : null;
+        posting.postCase(PostingCase.PLANILLA_CIERRE, "payroll", period.getId(), posting.dateFor(finDeMes),
+                "Planilla de " + (period.getName() != null ? period.getName() : period.getPeriodCode()),
+                period.getPeriodCode(), null, montos(period), null, null);
         period.setStatus("closed");
         return toResponse(periods.update(period));
     }
@@ -93,7 +121,7 @@ public class PayrollService {
             Employee emp = e.getEmployee();
             BigDecimal base = e.getBaseSalary() != null ? e.getBaseSalary() : BigDecimal.ZERO;
             BigDecimal lab = e.getIgssDeduction() != null ? e.getIgssDeduction() : base.multiply(IGSS_EMP).setScale(2, RoundingMode.HALF_UP);
-            BigDecimal pat = base.multiply(IGSS_PAT).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal pat = patronal(base);
             tBase = tBase.add(base); tLab = tLab.add(lab); tPat = tPat.add(pat);
             lines.add(new PayrollDtos.IgssLine(
                     emp != null ? emp.getEmployeeCode() : null, emp != null ? emp.getName() : null,
@@ -169,6 +197,27 @@ public class PayrollService {
         period.setStatus("processed");
         return periods.update(period);
     }
+
+    /** La cuota de la empresa se redondea por empleado, como sale en la planilla de IGSS. */
+    private static BigDecimal patronal(BigDecimal base) {
+        return base.multiply(IGSS_PAT).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** Lo que la planilla le entrega a su plantilla de partida. */
+    private static Map<String, BigDecimal> montos(PayrollPeriod period) {
+        Map<String, BigDecimal> m = new HashMap<>();
+        for (PayrollEntry e : period.getEntries()) {
+            m.merge("sueldos", nn(e.getBaseSalary()), BigDecimal::add);
+            m.merge("bonificacion", nn(e.getBonuses()), BigDecimal::add);
+            m.merge("igss_laboral", nn(e.getIgssDeduction()), BigDecimal::add);
+            m.merge("igss_patronal", patronal(nn(e.getBaseSalary())), BigDecimal::add);
+            m.merge("isr", nn(e.getIsrDeduction()), BigDecimal::add);
+            m.merge("liquido", nn(e.getNetPay()), BigDecimal::add);
+        }
+        return m;
+    }
+
+    private static BigDecimal nn(BigDecimal v) { return v != null ? v : BigDecimal.ZERO; }
 
     /** Cálculo de deducciones/líquido de un salario base mensual. */
     private static Calc calc(BigDecimal base) {

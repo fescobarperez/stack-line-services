@@ -38,20 +38,23 @@ public final class PayableDtos {
     @Serdeable
     public record ExpenseAccount(Long id, String code, String name) {}
 
+    /** @param purchaseOrderNumber el número con que se conoce la orden, no su id */
     @Serdeable
     public record InvoiceResponse(Long id, String docNumber, Long supplierId, String supplierName,
                                   Long purchaseOrderId, Long projectId, LocalDate invoiceDate, LocalDate dueDate,
                                   BigDecimal amount, BigDecimal paidAmount, String status,
-                                  @Nullable BigDecimal taxAmount) {}
+                                  @Nullable BigDecimal taxAmount, @Nullable String purchaseOrderNumber) {}
 
     /**
      * @param bankAccountId la cuenta bancaria de la que sale el dinero (transferencia, depósito, cheque, tarjeta)
      * @param cashAccountId la cuenta contable de la caja, si es en efectivo; nula, la de la plantilla
+     * @param bankAmount    lo que salió del banco en la moneda de esa cuenta; obligatorio si no es la de la empresa
      */
     @Serdeable
     public record PaymentRequest(@NotNull Long supplierId, Long purchaseInvoiceId, @NotNull BigDecimal amount,
                                  LocalDate paymentDate, String method, String reference, String notes,
-                                 @Nullable Long bankAccountId, @Nullable Long cashAccountId) {}
+                                 @Nullable Long bankAccountId, @Nullable Long cashAccountId,
+                                 @Nullable BigDecimal bankAmount) {}
 
     @Serdeable
     public record PaymentResponse(Long id, Long supplierId, String supplierName, Long purchaseInvoiceId,

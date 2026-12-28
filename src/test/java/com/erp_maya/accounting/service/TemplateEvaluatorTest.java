@@ -178,11 +178,13 @@ class TemplateEvaluatorTest {
     @Test
     void laMigracionSiembraLoMismoQueJava() throws IOException {
         // Las plantillas por defecto se siembran en 095 (venta, cobro, proyecto), 097 (anulación),
-        // 101 (consumo de insumos en la cita), 118 (nota de crédito), 125 (inventario y compras) y 126 (cuadre de inventario).
+        // 101 (consumo de insumos en la cita), 118 (nota de crédito), 125 (inventario y compras), 126 (cuadre de inventario), 140 (bancos),
+        // 142 (planilla y depreciación) y 143 (caja, anticipos y gastos de proyecto).
         StringBuilder todo = new StringBuilder();
         for (String archivo : List.of("095_journal_templates.sql", "097_void_posting_templates.sql",
                 "101_salud_supplies.sql", "118_credit_note_documents.sql", "125_inventory_accounting.sql",
-                "126_inventory_check.sql")) {
+                "126_inventory_check.sql", "140_bank_entries.sql", "142_payroll_and_asset_entries.sql",
+                "143_around_the_invoice.sql")) {
             try (InputStream in = getClass().getResourceAsStream("/db/changelog/changes/" + archivo)) {
                 assertTrue(in != null, "no se encontró la migración " + archivo);
                 todo.append(new String(in.readAllBytes(), StandardCharsets.UTF_8)).append('\n');

@@ -1,5 +1,8 @@
 package com.erp_maya.returns.service;
 
+import com.erp_maya.salud.service.SaludInvoiceService;
+import com.erp_maya.receivable.service.ClientAdvanceService;
+import com.erp_maya.bank.service.SaleBankService;
 import com.erp_maya.accounting.service.PostingCase;
 import com.erp_maya.accounting.service.PostingService;
 import com.erp_maya.common.ResourceNotFoundException;
@@ -86,6 +89,9 @@ public class CreditNoteService {
     private final PostingService posting;
     private final FelService fel;
     private final SaleLoyaltyService loyalty;
+    private final SaleBankService banks;
+    private final ClientAdvanceService advances;
+    private final SaludInvoiceService salud;
     private final TenantContext tenant;
 
     public CreditNoteService(CreditNoteRepository notes, SaleRepository sales, PaymentRepository payments,
@@ -93,7 +99,11 @@ public class CreditNoteService {
                              ProjectRepositories.Projects projects, StockService stockService,
                              InventoryPostingService accounting,
                              DocumentSequenceService sequences, PostingService posting, FelService fel,
-                             SaleLoyaltyService loyalty, TenantContext tenant) {
+                             SaleLoyaltyService loyalty, SaleBankService banks, ClientAdvanceService advances,
+                             SaludInvoiceService salud, TenantContext tenant) {
+        this.banks = banks;
+        this.advances = advances;
+        this.salud = salud;
         this.loyalty = loyalty;
         this.notes = notes;
         this.sales = sales;
@@ -220,6 +230,9 @@ public class CreditNoteService {
         }
 
         contabilizar(doc, venta, nota, medio, aSaldo);
+        if (!aSaldo) banks.registrar(doc, SalePaymentRules.porMedio(medio, nota.total().negate()));
+        // Lo que la factura le dio a un paciente se le quita en la misma medida.
+        salud.facturaAcreditada(venta, doc, previo.acreditado().add(nota.total()).compareTo(venta.getTotal()) >= 0, userId);
         accounting.costOfSale(InventoryPostingService.SALE, doc.getId(),
                 "Costo de lo devuelto en " + numero + " · " + venta.getDocNumber(), numero,
                 venta.getClient() != null ? venta.getClient().getName() : null, entradas, centroDeCosto(venta));
@@ -354,7 +367,7 @@ public class CreditNoteService {
     private BigDecimal limiteEnDinero(Sale venta, Anterior previo, Long companyId) {
         if (!venta.isCredit()) return venta.getTotal();
         BigDecimal pagado = payments.paidForSale(companyId, venta.getId());
-        return (pagado == null ? BigDecimal.ZERO : pagado).subtract(previo.enDinero()).max(BigDecimal.ZERO);
+        return (pagado == null ? BigDecimal.ZERO : pagado).add(advances.aplicadoA(venta.getId())).subtract(previo.enDinero()).max(BigDecimal.ZERO);
     }
 
     /** El medio pedido, o el de la venta: al crédito, a la cuenta; con varios medios, efectivo. */

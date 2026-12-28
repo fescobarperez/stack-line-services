@@ -15,6 +15,9 @@ public interface SaludCreditRepository extends JpaRepository<SaludCredit, Long> 
 
     List<SaludCredit> findByChargeId(Long chargeId);
 
+    /** Los que dejó una factura (anticipo) o una nota de crédito (devuelto). */
+    List<SaludCredit> findByCompanyIdAndSaleId(Long companyId, Long saleId);
+
     /** Movimientos de un tipo en el periodo (reportes: anticipos recibidos). */
     List<SaludCredit> findByCompanyIdAndKindAndCreatedAtGreaterThanEqualsAndCreatedAtLessThan(
             Long companyId, String kind, Instant desde, Instant hasta);

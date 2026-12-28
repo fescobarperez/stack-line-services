@@ -112,8 +112,20 @@ public class PostingService {
                                  String description, String reference, String tercero,
                                  Map<String, BigDecimal> amounts, Long documentAccountId, Long costCenterId) {
         JournalTemplate tpl = templateFor(useCase).orElseThrow(() -> new IllegalStateException(missingTemplate(useCase)));
-        var ctx = new TemplateEvaluator.Context(amounts, documentAccountId, costCenterId,
-                description, reference, tercero);
+        List<Line> lines = evaluar(tpl, useCase, new TemplateEvaluator.Context(amounts, documentAccountId, costCenterId,
+                description, reference, tercero));
+        return write(sourceType, sourceId, date, description, reference, lines, tpl.getId(), tpl.getVersion());
+    }
+
+    /** Las líneas que escribiría {@link #postCase}, sin escribir nada: para enseñarlas antes de registrarlas. */
+    @Transactional
+    public List<Line> previewCase(PostingCase useCase, String description, String reference, Map<String, BigDecimal> amounts) {
+        JournalTemplate tpl = templateFor(useCase).orElseThrow(() -> new IllegalStateException(missingTemplate(useCase)));
+        return evaluar(tpl, useCase, new TemplateEvaluator.Context(amounts, null, null, description, reference, null))
+                .stream().filter(l -> sig(l.debit()) || sig(l.credit())).toList();
+    }
+
+    private static List<Line> evaluar(JournalTemplate tpl, PostingCase useCase, TemplateEvaluator.Context ctx) {
         List<Line> lines = TemplateEvaluator.evaluate(specsOf(tpl), ctx);
 
         // Una plantilla que cuadra con el ejemplo puede no cuadrar con una
@@ -123,10 +135,10 @@ public class PostingService {
             throw new IllegalStateException(String.format(
                     "La plantilla «%s» no cuadra para %s %s: diferencia %s. "
                     + "Revísala en Contabilidad → Partidas automáticas → Plantillas de partidas.",
-                    tpl.getName(), useCase.label(), reference == null ? "" : reference,
+                    tpl.getName(), useCase.label(), ctx.ref() == null ? "" : ctx.ref(),
                     round(diferencia).toPlainString()));
         }
-        return write(sourceType, sourceId, date, description, reference, lines, tpl.getId(), tpl.getVersion());
+        return lines;
     }
 
     /** La plantilla que la empresa le asoció a un caso de uso, si hay una activa. */
@@ -316,7 +328,7 @@ public class PostingService {
             throw new IllegalStateException("La partida " + entryId + " ya fue reversada");
         }
 
-        return reverse(orig, LocalDate.now(), "auto", reason);
+        return reverse(orig, LocalDate.now(), orig.getEntryType(), reason);
     }
 
     private JournalEntry reverse(JournalEntry orig, LocalDate date, String type, String reason) {

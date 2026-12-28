@@ -1,5 +1,8 @@
 package com.erp_maya.salud.service;
 
+import com.erp_maya.salud.domain.ChargeGroup;
+import com.erp_maya.pos.service.SaleVoidService;
+import com.erp_maya.pos.domain.Sale;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.pos.domain.CashRegister;
@@ -73,6 +76,8 @@ public class SaludBillingService {
     private final SaleService saleService;
     private final SaludSettingsService settings;
     private final ChargeGroupRepository groups;
+    private final SaludInvoiceService invoices;
+    private final SaleVoidService saleVoid;
     private final TenantContext tenant;
 
     public SaludBillingService(AppointmentRepository appointments, AppointmentTypeRepository types,
@@ -80,7 +85,9 @@ public class SaludBillingService {
                                PatientPackageRepository patientPackages, SaludPackageRepository packages,
                                SaludCreditRepository credits, CashRegisterRepository registers, SaleRepository sales,
                                SaleService saleService, SaludSettingsService settings, ChargeGroupRepository groups,
-                               TenantContext tenant) {
+                               SaludInvoiceService invoices, SaleVoidService saleVoid, TenantContext tenant) {
+        this.invoices = invoices;
+        this.saleVoid = saleVoid;
         this.appointments = appointments;
         this.types = types;
         this.patients = patients;
@@ -351,8 +358,10 @@ public class SaludBillingService {
 
     /**
      * Anula el cobro: devuelve la sesión del paquete o el anticipo aplicado.
-     * La factura, si la hubo, no se toca aquí: se anula con nota de crédito
-     * en Facturación, que es donde vive el control fiscal.
+     *
+     * Su factura se anula aquí mismo si se pide (y quien lo hace puede anular
+     * facturas); así no queda un ingreso de una cita que ya no está cobrada. Si no
+     * se pide, o ya venció el plazo, queda el aviso: se le hace una nota de crédito.
      */
     @Transactional
     public CajaDtos.VoidResult voidCharge(SaludAccess.Actor actor, Long chargeId, CajaDtos.VoidRequest req) {
@@ -363,48 +372,29 @@ public class SaludBillingService {
         String motivo = blank(req.reason());
         if (motivo == null) throw new IllegalStateException("Indica el motivo de la anulación.");
         // Un cobro de la Caja de la clínica comparte factura con las otras citas
-        // del grupo: se anulan juntas (la nota de crédito parcial queda para después).
+        // del grupo: se anulan juntas.
         List<Charge> todos = c.getGroupId() == null ? List.of(c)
-                : charges.findByGroupIdAndStatus(c.getGroupId(), CajaRules.VIGENTE);
-        for (Charge x : todos) anular(x, motivo, actor);
-        if (c.getGroupId() != null) {
-            groups.findById(c.getGroupId()).ifPresent(g -> {
-                g.setStatus(CajaRules.ANULADO);
-                g.setVoidedAt(Instant.now());
-                g.setVoidedBy(actor.userId());
-                g.setVoidReason(motivo);
-                groups.update(g);
-            });
-        }
+                : List.copyOf(charges.findByGroupIdAndStatus(c.getGroupId(), CajaRules.VIGENTE));
+        ChargeGroup grupo = c.getGroupId() == null ? null : groups.findById(c.getGroupId()).orElse(null);
+        Long ventaId = c.getSaleId() != null ? c.getSaleId() : grupo == null ? null : grupo.getSaleId();
+        Sale venta = ventaId == null ? null : sales.findByIdAndCompanyId(ventaId, c.getCompanyId())
+                .filter(s -> !"cancelled".equals(s.getStatus())).orElse(null);
+
         String aviso = null;
-        Long venta = c.getSaleId() != null ? c.getSaleId()
-                : c.getGroupId() == null ? null : groups.findById(c.getGroupId()).map(g -> g.getSaleId()).orElse(null);
-        if (venta != null) {
-            String numero = sales.findByIdAndCompanyId(venta, c.getCompanyId()).map(s -> s.getDocNumber()).orElse("");
-            aviso = "La factura " + numero + " sigue vigente"
-                    + (todos.size() > 1 ? " (se anularon los cobros de sus " + todos.size() + " citas)" : "")
-                    + ": anúlala con una nota de crédito en Facturación.";
+        if (venta != null && Boolean.TRUE.equals(req.voidInvoice())) {
+            actor.require("billing", "eliminar");
+            saleVoid.anular(venta.getId(), motivo, actor.userId());   // anula también sus cobros
+        } else {
+            for (Charge x : todos) invoices.anularCobro(x, motivo, actor.userId());
+            if (grupo != null) invoices.anularGrupo(grupo, motivo, actor.userId());
+            if (venta != null) {
+                aviso = "La factura " + venta.getDocNumber() + " sigue vigente"
+                        + (todos.size() > 1 ? " (se anularon los cobros de sus " + todos.size() + " citas)" : "")
+                        + ": anúlala en Facturación o hazle una nota de crédito.";
+            }
         }
         Appointment a = appointments.findById(c.getAppointmentId()).orElse(null);
         return new CajaDtos.VoidResult(view(c, nombresDeTipos().get(c.getTypeId()), a == null ? null : a.getStartsAt()), aviso);
-    }
-
-    private void anular(Charge c, String motivo, SaludAccess.Actor actor) {
-        c.setStatus(CajaRules.ANULADO);
-        c.setVoidedAt(Instant.now());
-        c.setVoidedBy(actor.userId());
-        c.setVoidReason(motivo);
-        charges.update(c);
-        if (c.getPatientPackageId() != null) {
-            patientPackages.findById(c.getPatientPackageId()).ifPresent(p -> {
-                CajaRules.devolver(p);
-                patientPackages.update(p);
-            });
-        }
-        if (c.getCreditAmount().signum() > 0) {
-            movimiento(c.getPatientId(), CajaRules.CR_REVERSO, c.getCreditAmount(), null, c.getId(),
-                    "Cobro anulado: " + motivo, actor);
-        }
     }
 
     // ── Apoyo ────────────────────────────────────────────────────────────

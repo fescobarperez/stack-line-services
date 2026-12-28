@@ -6,9 +6,12 @@ import com.erp_maya.accounting.service.PostingService;
 import com.erp_maya.authorization.service.AuthorizationGate;
 import com.erp_maya.catalog.domain.Product;
 import com.erp_maya.catalog.repository.ProductRepository;
+import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.company.domain.Branch;
 import com.erp_maya.company.repository.BranchRepository;
+import com.erp_maya.costcenter.domain.CostCenter;
+import com.erp_maya.costcenter.repository.CostCenterRepository;
 import com.erp_maya.inventory.domain.ProductStock;
 import com.erp_maya.inventory.domain.StockLot;
 import com.erp_maya.inventory.domain.StockMovement;
@@ -200,6 +203,23 @@ class ProjectCostRulesTest {
     }
 
     @Test
+    void elProyectoRecibeSuCentroDeCosto() {
+        ProjectService servicio = servicio();
+        servicio.setCostCenter(4L, 8L);
+        assertEquals(8L, proyecto.getCostCenterId());
+        assertThrows(ResourceNotFoundException.class, () -> servicio.setCostCenter(4L, 5L));
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> servicio.setCostCenter(4L, 9L));
+        assertEquals("El centro de costo C9 · Centro está desactivado.", e.getMessage());
+        servicio.setCostCenter(4L, null);
+        assertNull(proyecto.getCostCenterId());
+        // La copia de un proyecto no hereda un centro desactivado.
+        assertEquals(8L, servicio.activeCostCenter(8L));
+        assertNull(servicio.activeCostCenter(9L));
+        proyecto.setStatus("closed");
+        assertThrows(IllegalStateException.class, () -> servicio.setCostCenter(4L, 8L));
+    }
+
+    @Test
     void laCopiaDeUnMaterialNaceSinConsumo() {
         ProjectMaterial original = material(PINO, "6");
         original.setQuantityConsumed(new BigDecimal("6"));
@@ -289,11 +309,23 @@ class ProjectCostRulesTest {
                 vacio(PurchaseOrderRepository.class), vacio(PurchaseInvoiceRepository.class), vacio(SaleRepository.class),
                 repo(ProductRepository.class, (m, a) -> Optional.of(pino)),
                 repo(BranchRepository.class, (m, a) -> Optional.of(bodega)),
-                null, inventario, null, gate, contabilidad, null, tenant());
+                null, inventario, null, gate, contabilidad, null, centros(), new ProjectExpenseService(null, null, null, null, null), tenant());
     }
 
     private ProjectRepositories.Projects proyectos() {
-        return repo(ProjectRepositories.Projects.class, (m, a) -> Optional.of(proyecto));
+        return repo(ProjectRepositories.Projects.class, (m, a) -> "update".equals(m) ? a[0] : Optional.of(proyecto));
+    }
+
+    /** El 8 está activo y el 9 no; no hay más. */
+    private static CostCenterRepository centros() {
+        return repo(CostCenterRepository.class, (m, a) -> Optional.of((Long) a[0]).filter(id -> id == 8L || id == 9L).map(id -> {
+            CostCenter c = new CostCenter();
+            c.setId(id);
+            c.setCode("C" + id);
+            c.setName("Centro");
+            c.setActive(id == 8L);
+            return c;
+        }));
     }
 
     private ProjectMaterialRepositories.Materials materiales() {

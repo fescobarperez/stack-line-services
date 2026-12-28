@@ -13,4 +13,6 @@ public interface FixedAssetRepository extends JpaRepository<FixedAsset, Long> {
     List<FixedAsset> findByCompanyId(Long companyId);
 
     Optional<FixedAsset> findByIdAndCompanyId(Long id, Long companyId);
+
+    boolean existsByCompanyIdAndAssetCode(Long companyId, String assetCode);
 }

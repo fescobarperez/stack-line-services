@@ -12,6 +12,9 @@ public interface PatientPackageRepository extends JpaRepository<PatientPackage, 
 
     Optional<PatientPackage> findByIdAndCompanyId(Long id, Long companyId);
 
+    /** Los que se vendieron con esa factura. */
+    List<PatientPackage> findByCompanyIdAndSaleId(Long companyId, Long saleId);
+
     List<PatientPackage> findByPatientIdAndCompanyIdOrderByPurchasedAtDesc(Long patientId, Long companyId);
 
     List<PatientPackage> findByPatientIdAndCompanyIdAndStatusOrderByPurchasedAt(Long patientId, Long companyId, String status);

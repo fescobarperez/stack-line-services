@@ -5,7 +5,7 @@ import java.util.List;
 /**
  * El catálogo mínimo de cuentas y las plantillas con que nace cada empresa.
  *
- * Son las mismas definiciones que siembran las migraciones 095, 097, 118, 119 y 125 para las
+ * Son las mismas definiciones que siembran las migraciones 095, 097, 118, 119, 125, 140 y 142 para las
  * empresas que ya existían: si cambia una, cambia la otra. Equivalen a lo que antes
  * estaba escrito en Java en cada módulo, así que una empresa nueva contabiliza
  * igual que las de siempre hasta que alguien cambie sus plantillas.
@@ -30,7 +30,8 @@ public final class DefaultPostingTemplates {
      * Los niveles de arriba de las cuentas del catálogo mínimo, para que el
      * árbol esté completo (AccountTreeRules): 1 Activo → 11 Activo corriente →
      * 1101 Efectivo → 110101 Caja. Mismas definiciones que las
-     * migraciones 098 y 119 (el capital).
+     * migraciones 098, 119 (el capital), 140 (lo que cobra y paga el banco), 142
+     * (la planilla y la depreciación) y 143 (las diferencias de caja).
      */
     public static final List<DefaultGroup> GROUPS = List.of(
             new DefaultGroup("1", "Activo", "debit", 1),
@@ -39,20 +40,31 @@ public final class DefaultPostingTemplates {
             new DefaultGroup("1102", "Cuentas por cobrar", "debit", 3),
             new DefaultGroup("1103", "Inventarios", "debit", 3),
             new DefaultGroup("1104", "Impuestos por cobrar", "debit", 3),
+            new DefaultGroup("12", "Activo no corriente", "debit", 2),
+            // Lo que un activo ya perdió de valor: resta del activo, por eso es de crédito.
+            new DefaultGroup("1202", "Depreciación acumulada", "credit", 3),
             new DefaultGroup("2", "Pasivo", "credit", 1),
             new DefaultGroup("21", "Pasivo corriente", "credit", 2),
             new DefaultGroup("2101", "Cuentas por pagar", "credit", 3),
             new DefaultGroup("2102", "Impuestos por pagar", "credit", 3),
             new DefaultGroup("2103", "Anticipos recibidos", "credit", 3),
+            new DefaultGroup("2104", "Obligaciones laborales", "credit", 3),
             new DefaultGroup("3", "Patrimonio", "credit", 1),
             new DefaultGroup("31", "Capital y resultados", "credit", 2),
             new DefaultGroup("3102", "Resultados", "credit", 3),
             new DefaultGroup("4", "Ingresos", "credit", 1),
             new DefaultGroup("41", "Ingresos de operación", "credit", 2),
             new DefaultGroup("4101", "Ventas", "credit", 3),
+            new DefaultGroup("42", "Otros ingresos", "credit", 2),
+            new DefaultGroup("4201", "Productos financieros", "credit", 3),
             new DefaultGroup("5", "Costos", "debit", 1),
             new DefaultGroup("51", "Costo de ventas", "debit", 2),
-            new DefaultGroup("5101", "Costo de ventas", "debit", 3));
+            new DefaultGroup("5101", "Costo de ventas", "debit", 3),
+            new DefaultGroup("52", "Gastos de operación", "debit", 2),
+            new DefaultGroup("5201", "Gastos de administración", "debit", 3),
+            new DefaultGroup("6", "Gastos financieros", "debit", 1),
+            new DefaultGroup("61", "Gastos bancarios", "debit", 2),
+            new DefaultGroup("6101", "Comisiones", "debit", 3));
 
     /** El ajuste con la cuenta de capital a la que el cierre del ejercicio lleva el resultado. */
     public static final String RESULT_ACCOUNT_KEY = "posting.retained_earnings";
@@ -86,7 +98,17 @@ public final class DefaultPostingTemplates {
             new DefaultAccount("210301", "Anticipos de clientes", "credit", "posting.customer_advance"),
             new DefaultAccount("510101", "Costo de ventas", "debit", "posting.cost_of_sales"),
             new DefaultAccount("510102", "Mermas y faltantes de inventario", "debit", "posting.shrinkage"),
-            new DefaultAccount("310201", "Utilidades acumuladas", "credit", RESULT_ACCOUNT_KEY));
+            new DefaultAccount("310201", "Utilidades acumuladas", "credit", RESULT_ACCOUNT_KEY),
+            new DefaultAccount("420101", "Intereses ganados", "credit", "posting.bank_interest"),
+            new DefaultAccount("610101", "Comisiones bancarias", "debit", "posting.bank_fees"),
+            new DefaultAccount("520101", "Sueldos y salarios", "debit", "posting.payroll_expense"),
+            new DefaultAccount("520105", "Cuotas patronales IGSS", "debit", "posting.payroll_social_security"),
+            new DefaultAccount("210401", "Sueldos por pagar", "credit", "posting.payroll_payable"),
+            new DefaultAccount("210402", "IGSS por pagar", "credit", "posting.social_security_payable"),
+            new DefaultAccount("210203", "ISR retenido a empleados", "credit", "posting.payroll_tax_withheld"),
+            new DefaultAccount("520104", "Depreciaciones", "debit", "posting.depreciation_expense"),
+            new DefaultAccount("520108", "Faltantes y sobrantes de caja", "debit", "posting.cash_difference"),
+            new DefaultAccount("120201", "Depreciación acumulada de activos", "credit", "posting.accumulated_depreciation"));
 
     private static final String D = TemplateEvaluator.DEBIT;
     private static final String C = TemplateEvaluator.CREDIT;
@@ -157,16 +179,61 @@ public final class DefaultPostingTemplates {
                     "Iguala el inventario de la contabilidad con lo que vale la bodega, contra la cuenta elegida en el cuadre.",
                     List.of(new DefaultLine(D, "110301", false, List.of("diferencia"), "{descripcion}", false),
                             new DefaultLine(C, "310201", true, List.of("diferencia"), "{descripcion}", false))),
+            new DefaultTemplate(PostingCase.POS_COBRO_BANCO, "Tarjeta o transferencia al banco",
+                    "Lo cobrado con tarjeta o transferencia pasa de la caja a la cuenta de banco que lo recibe.",
+                    List.of(new DefaultLine(D, "110102", true, List.of("monto"), "{descripcion}", false),
+                            new DefaultLine(C, "110101", false, List.of("monto"), "{descripcion}", false))),
+            new DefaultTemplate(PostingCase.CAJA_DIFERENCIA, "Diferencia al cerrar la caja",
+                    "Lo que falta sale de la caja como gasto; lo que sobra entra a la caja y lo baja.",
+                    List.of(new DefaultLine(D, "520108", false, List.of("faltante"), "{descripcion}", false),
+                            new DefaultLine(C, "110101", false, List.of("faltante"), "{descripcion}", false),
+                            new DefaultLine(D, "110101", false, List.of("sobrante"), "{descripcion}", false),
+                            new DefaultLine(C, "520108", false, List.of("sobrante"), "{descripcion}", false))),
+            new DefaultTemplate(PostingCase.CXC_ANTICIPO, "Anticipo de cliente",
+                    "El dinero entra a la caja o al banco y se le debe al cliente hasta que se le factura.",
+                    List.of(new DefaultLine(D, "110101", true, List.of("monto"), "{descripcion}", false),
+                            new DefaultLine(C, "210301", false, List.of("monto"), "{descripcion}", false))),
+            new DefaultTemplate(PostingCase.CXC_ANTICIPO_APLICADO, "Anticipo aplicado a una factura",
+                    "El anticipo deja de deberse al cliente y baja lo que él debe de la factura.",
+                    List.of(new DefaultLine(D, "210301", false, List.of("monto"), "{descripcion}", false),
+                            new DefaultLine(C, "110201", false, List.of("monto"), "{descripcion}", false))),
             new DefaultTemplate(PostingCase.CXC_COBRO, "Cobro de cliente",
                     "El dinero entra a la caja o al banco del cobro y baja lo que debe el cliente.",
                     List.of(new DefaultLine(D, "110101", true, List.of("monto"), "{descripcion}", false),
                             new DefaultLine(C, "110201", false, List.of("monto"), "{descripcion}", false))),
+            new DefaultTemplate(PostingCase.BANCO_SALDO_INICIAL, "Saldo inicial de una cuenta bancaria",
+                    "Lo que ya había en el banco al agregar la cuenta entra contra el patrimonio.",
+                    List.of(new DefaultLine(D, "110102", true, List.of("saldo"), "{descripcion}", false),
+                            new DefaultLine(C, "310201", false, List.of("saldo"), "{descripcion}", false))),
+            new DefaultTemplate(PostingCase.BANCO_COMISION, "Comisión del banco",
+                    "Lo que cobra el banco es un gasto y sale de la cuenta.",
+                    List.of(new DefaultLine(D, "610101", false, List.of("monto"), "{descripcion}", false),
+                            new DefaultLine(C, "110102", true, List.of("monto"), "{descripcion}", false))),
+            new DefaultTemplate(PostingCase.BANCO_INTERES, "Interés ganado en el banco",
+                    "Lo que paga el banco entra a la cuenta y es un ingreso.",
+                    List.of(new DefaultLine(D, "110102", true, List.of("monto"), "{descripcion}", false),
+                            new DefaultLine(C, "420101", false, List.of("monto"), "{descripcion}", false))),
             new DefaultTemplate(PostingCase.PROYECTO_CONSUMO, "Consumo de material en proyecto",
                     "El material deja de ser inventario y pasa a costo, en el centro de costo del proyecto.",
                     List.of(new DefaultLine(D, "510101", false, List.of("costo"), "{descripcion}", true),
                             new DefaultLine(C, "110301", false, List.of("costo"), "{descripcion}", true))),
+            new DefaultTemplate(PostingCase.PROYECTO_GASTO, "Gasto del proyecto",
+                    "El gasto es costo del proyecto, en su centro, y sale de la caja o el banco con que se pagó.",
+                    List.of(new DefaultLine(D, "510101", false, List.of("gasto"), "{descripcion}", true),
+                            new DefaultLine(C, "110101", true, List.of("gasto"), "{descripcion}", true))),
             new DefaultTemplate(PostingCase.SALUD_CONSUMO, "Consumo de insumos en la cita",
                     "Los insumos usados en la cita dejan de ser inventario y pasan a costo.",
                     List.of(new DefaultLine(D, "510101", false, List.of("costo"), "{descripcion}", true),
-                            new DefaultLine(C, "110301", false, List.of("costo"), "{descripcion}", true))));
+                            new DefaultLine(C, "110301", false, List.of("costo"), "{descripcion}", true))),
+            new DefaultTemplate(PostingCase.PLANILLA_CIERRE, "Cierre de planilla",
+                    "Los sueldos y la cuota patronal son gasto; lo que se le debe a los empleados, al IGSS y a la SAT queda por pagar.",
+                    List.of(new DefaultLine(D, "520101", false, List.of("sueldos", "bonificacion"), "Sueldos {ref}", false),
+                            new DefaultLine(D, "520105", false, List.of("igss_patronal"), "Cuota patronal {ref}", false),
+                            new DefaultLine(C, "210401", false, List.of("liquido"), "Sueldos por pagar {ref}", false),
+                            new DefaultLine(C, "210402", false, List.of("igss_laboral", "igss_patronal"), "IGSS {ref}", false),
+                            new DefaultLine(C, "210203", false, List.of("isr"), "ISR retenido {ref}", false))),
+            new DefaultTemplate(PostingCase.ACTIVOS_DEPRECIACION, "Depreciación del mes",
+                    "Lo que los activos perdieron de valor es gasto y baja lo que valen en libros.",
+                    List.of(new DefaultLine(D, "520104", false, List.of("depreciacion"), "{descripcion}", false),
+                            new DefaultLine(C, "120201", false, List.of("depreciacion"), "{descripcion}", false))));
 }

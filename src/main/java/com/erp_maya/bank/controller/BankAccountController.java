@@ -51,8 +51,15 @@ public class BankAccountController {
 
     @Post("/{id}/movements")
     @Status(HttpStatus.CREATED)
-    public BankDtos.MovementResponse addMovement(Long id, @Valid @Body BankDtos.MovementRequest request) {
-        return service.addMovement(id, request);
+    public BankDtos.MovementResponse addMovement(Long id, @Valid @Body BankDtos.EntryRequest request) {
+        return service.recordEntry(id, request);
+    }
+
+    // ── Transferencias ────────────────────────────────────────────────────
+    @Post("/transfers")
+    @Status(HttpStatus.CREATED)
+    public BankDtos.TransferResponse transfer(@Valid @Body BankDtos.TransferRequest request) {
+        return service.transfer(request);
     }
 
     // ── Conciliaciones ────────────────────────────────────────────────────

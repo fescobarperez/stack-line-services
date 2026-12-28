@@ -88,7 +88,7 @@ public class PayableService {
     // ── Facturas de proveedor ─────────────────────────────────────────────
     @Transactional
     public Page<PayableDtos.InvoiceResponse> listInvoices(Pageable pageable) {
-        return invoices.findByCompanyIdOrderByInvoiceDateDescAndIdDesc(tenant.getCompanyId(), pageable)
+        return invoices.recientes(tenant.getCompanyId(), pageable)
                 .map(PayableService::toInvoice);
     }
 
@@ -283,7 +283,8 @@ public class PayableService {
         // El movimiento del banco es consecuencia del pago: sin él, la conciliación no cuadra.
         if (saved.getBankAccountId() != null) {
             var mov = banks.addMovement(saved.getBankAccountId(), new BankDtos.MovementRequest(
-                    req.amount().negate(), BankMovement.RETIRO, desc, ref, saved.getPaymentDate()));
+                    banks.amountFor(saved.getBankAccountId(), req.amount(), req.bankAmount()).negate(),
+                    BankMovement.RETIRO, desc, ref, saved.getPaymentDate()));
             saved.setBankMovementId(mov.id());
         }
         posting.postCase(PostingCase.CXP_PAGO, "supplier_payment", saved.getId(), saved.getPaymentDate(), desc,
@@ -311,23 +312,21 @@ public class PayableService {
 
     /** La cuenta contable de donde salió el dinero; nula para usar la de la plantilla. */
     private Long cuentaDelPago(@Nullable Long bankAccountId, String metodo, @Nullable Long cashAccountId) {
-        if (bankAccountId != null) {
-            Long gl = banks.get(bankAccountId).glAccountId();
-            return gl != null ? gl : posting.accountIdForKey(BANCO).orElseThrow(() -> new IllegalStateException(
-                    "La cuenta bancaria no tiene cuenta contable asignada. Asígnala en Bancos y Cuentas."));
-        }
+        if (bankAccountId != null) return banks.glAccountFor(bankAccountId);
         if (TARJETA.equals(metodo)) return posting.accountIdForKey(BANCO).orElse(null);
         cash.require(PostingCase.CXP_PAGO, cashAccountId);
         return cashAccountId;
     }
 
-    private static PayableDtos.InvoiceResponse toInvoice(PurchaseInvoice i) {
+    static PayableDtos.InvoiceResponse toInvoice(PurchaseInvoice i) {
+        PurchaseOrder orden = i.getPurchaseOrder();
         return new PayableDtos.InvoiceResponse(i.getId(), i.getDocNumber(),
                 i.getSupplier() != null ? i.getSupplier().getId() : null,
                 i.getSupplier() != null ? i.getSupplier().getName() : null,
-                i.getPurchaseOrder() != null ? i.getPurchaseOrder().getId() : null,
+                orden != null ? orden.getId() : null,
                 i.getProjectId(),
-                i.getInvoiceDate(), i.getDueDate(), i.getAmount(), i.getPaidAmount(), i.getStatus(), i.getTaxAmount());
+                i.getInvoiceDate(), i.getDueDate(), i.getAmount(), i.getPaidAmount(), i.getStatus(), i.getTaxAmount(),
+                orden != null ? orden.getDocNumber() : null);
     }
 
     private static PayableDtos.PaymentResponse toPayment(SupplierPayment p) {

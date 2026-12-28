@@ -1,5 +1,8 @@
 package com.erp_maya.project.controller;
 
+import com.erp_maya.accounting.service.PostingCase;
+import com.erp_maya.receivable.dto.PaymentDtos;
+import com.erp_maya.receivable.service.PaymentService;
 import com.erp_maya.project.dto.ProjectDtos;
 import com.erp_maya.project.dto.ProjectMaterialDtos;
 import com.erp_maya.project.dto.ProjectQuoteBuilderDtos;
@@ -23,10 +26,12 @@ public class ProjectController {
     private final ProjectMaterialService materialService;
     private final ProjectQuoteBuilderService quoteBuilder;
     private final ProjectDuplicationService duplication;
+    private final PaymentService payments;
 
     public ProjectController(ProjectService service, ProjectMaterialService materialService,
                              ProjectQuoteBuilderService quoteBuilder,
-                             ProjectDuplicationService duplication) {
+                             ProjectDuplicationService duplication, PaymentService payments) {
+        this.payments = payments;
         this.service = service;
         this.materialService = materialService;
         this.quoteBuilder = quoteBuilder;
@@ -54,6 +59,12 @@ public class ProjectController {
     @Get
     public List<ProjectDtos.Response> list() {
         return service.list();
+    }
+
+    /** De qué cuentas puede salir un gasto del proyecto: de banco y de caja. */
+    @Get("/expense-accounts")
+    public PaymentDtos.Destinations expenseAccounts() {
+        return payments.destinations(PostingCase.PROYECTO_GASTO);
     }
 
     @Get("/{id}")
@@ -158,6 +169,12 @@ public class ProjectController {
     @Status(HttpStatus.NO_CONTENT)
     public void deleteCost(Long id, Long costId) {
         service.deleteCost(id, costId);
+    }
+
+    /** Le asigna o le quita el centro de costo; vale de aquí en adelante. */
+    @Put("/{id}/cost-center")
+    public ProjectDtos.Response setCostCenter(Long id, @Body ProjectDtos.CostCenterRequest request) {
+        return service.setCostCenter(id, request.costCenterId());
     }
 
     /** `note` justifica cerrar con costo sin facturar; en los demás casos sobra. */

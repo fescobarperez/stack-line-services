@@ -96,7 +96,7 @@ public class ProjectDuplicationService {
 
         ProjectDtos.Response copia = projectService.create(new ProjectDtos.Request(
                 req.name().trim(), req.clientId(), null,
-                source.getCostCenterId(), source.getContractedAmount(), source.getCurrency(),
+                projectService.activeCostCenter(source.getCostCenterId()), source.getContractedAmount(), source.getCurrency(),
                 source.getStartDate(), source.getEndDate(), source.getNotes(), null));
 
         Map<Long, Long> equivalenciaGrupos = copiarGrupos(companyId, sourceId, copia.id());

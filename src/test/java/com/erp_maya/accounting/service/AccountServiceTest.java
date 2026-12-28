@@ -169,11 +169,11 @@ class AccountServiceTest {
 
     @Test
     void laPartidaManualSoloAceptaHabilitadas() {
-        var partidas = new JournalEntryService(repo(JournalEntryRepository.class), repo(AccountRepository.class),
-                new PeriodGuard(repo(AccountingPeriodRepository.class)), tenant);
+        var partidas = new JournalEntryService(repo(JournalEntryRepository.class), repo(AccountRepository.class), null,
+                new PeriodGuard(repo(AccountingPeriodRepository.class)), null, tenant);
         var pedido = new JournalEntryDtos.Request(null, LocalDate.of(2026, 12, 1), "manual", "Depósito", null, null,
-                List.of(new JournalEntryDtos.LineRequest(3L, BigDecimal.TEN, null),
-                        new JournalEntryDtos.LineRequest(2L, null, BigDecimal.TEN)));
+                List.of(new JournalEntryDtos.LineRequest(3L, BigDecimal.TEN, null, null, null),
+                        new JournalEntryDtos.LineRequest(2L, null, BigDecimal.TEN, null, null)));
         assertDoesNotThrow(() -> partidas.create(pedido));
 
         servicio.suspend(3L);

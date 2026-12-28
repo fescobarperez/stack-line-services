@@ -5,10 +5,11 @@ import org.junit.jupiter.api.Test;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -76,19 +77,24 @@ class AccountTreeRulesTest {
         Map<String, String> saldoPorCodigo = new HashMap<>();
         DefaultPostingTemplates.GROUPS.forEach(g -> saldoPorCodigo.put(g.code(), g.normalBalance()));
         for (var a : DefaultPostingTemplates.ACCOUNTS) {
-            assertEquals(saldoPorCodigo.get(a.code().substring(0, 1)), a.normalBalance(), "saldo de " + a.code());
+            // La depreciación acumulada resta del activo: es su única cuenta de crédito.
+            String esperado = a.code().startsWith("1202") ? "credit" : saldoPorCodigo.get(a.code().substring(0, 1));
+            assertEquals(esperado, a.normalBalance(), "saldo de " + a.code());
         }
     }
 
     /**
-     * Las migraciones 098 y 119 crean para las empresas que ya existen los mismos
+     * Las migraciones 098, 119, 140, 142 y 143 crean para las empresas que ya existen los mismos
      * grupos que Java siembra a las nuevas, y solo bajo las cuentas del catálogo mínimo.
      */
     @Test
     void lasMigracionesCreanLosMismosGruposQueJava() throws IOException {
-        String sql = migracion("098_account_tree.sql") + migracion("119_period_closing.sql");
-        Pattern fila = Pattern.compile("\\('(\\d+)',\\s*'([^']+)',\\s*'(debit|credit)',\\s*(\\d)\\)");
-        List<String> enSql = new ArrayList<>();
+        String sql = migracion("098_account_tree.sql") + migracion("119_period_closing.sql")
+                + migracion("140_bank_entries.sql") + migracion("142_payroll_and_asset_entries.sql")
+                + migracion("143_around_the_invoice.sql");
+        // Desde la 140 anteponen la clave de la cuenta que necesita ese grupo, y repiten los que comparten.
+        Pattern fila = Pattern.compile("\\((?:'posting\\.[a-z_]+',\\s*)?'(\\d+)',\\s*'([^']+)',\\s*'(debit|credit)',\\s*(\\d)[,)]");
+        Set<String> enSql = new HashSet<>();
         Matcher m = fila.matcher(sql);
         while (m.find()) enSql.add(String.join("|", m.group(1), m.group(2), m.group(3), m.group(4)));
 

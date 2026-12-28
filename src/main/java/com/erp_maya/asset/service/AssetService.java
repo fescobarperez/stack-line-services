@@ -5,13 +5,13 @@ import com.erp_maya.accounting.domain.JournalEntry;
 import com.erp_maya.accounting.repository.AccountRepository;
 import com.erp_maya.accounting.service.AccountStatusRules;
 import com.erp_maya.accounting.service.PostingService;
-import com.erp_maya.asset.domain.AssetDepreciation;
 import com.erp_maya.asset.domain.FixedAsset;
 import com.erp_maya.asset.dto.AssetDtos;
 import com.erp_maya.asset.repository.AssetDepreciationRepository;
 import com.erp_maya.asset.repository.FixedAssetRepository;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
+import com.erp_maya.sequence.service.DocumentSequenceService;
 import com.erp_maya.company.repository.BranchRepository;
 import com.erp_maya.settings.domain.CompanySetting;
 import com.erp_maya.settings.repository.CompanySettingRepository;
@@ -19,15 +19,14 @@ import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 
-/** Activos fijos y su depreciación (línea recta mensual). */
+/** Activos fijos: altas, cambios y bajas. Lo que pierden de valor cada mes va en {@link DepreciationService}. */
 @Singleton
 public class AssetService {
 
-    private static final BigDecimal TWELVE = new BigDecimal("12");
+    static final String BAJA = "baja";
 
     // Claves de configuración de las cuentas de la partida de baja (company_settings).
     public static final String KEY_ASSET_ACCOUNT = "asset_disposal.asset_account";
@@ -40,12 +39,14 @@ public class AssetService {
     private final AccountRepository accounts;
     private final PostingService posting;
     private final CompanySettingRepository settings;
+    private final DocumentSequenceService sequences;
     private final TenantContext tenant;
 
     public AssetService(FixedAssetRepository assets, AssetDepreciationRepository depreciations,
                         BranchRepository branches, AccountRepository accounts,
                         PostingService posting, CompanySettingRepository settings,
-                        TenantContext tenant) {
+                        DocumentSequenceService sequences, TenantContext tenant) {
+        this.sequences = sequences;
         this.assets = assets;
         this.depreciations = depreciations;
         this.branches = branches;
@@ -77,8 +78,12 @@ public class AssetService {
     public AssetDtos.Response create(AssetDtos.Request req) {
         FixedAsset a = new FixedAsset();
         a.setCompanyId(tenant.getCompanyId());
-        apply(a, req);
         a.setAccumulatedDepreciation(BigDecimal.ZERO);
+        apply(a, req);
+        if (a.getAssetCode() == null) {
+            a.setAssetCode(sequences.next(DocumentSequenceService.Numbered.FIXED_ASSET,
+                    n -> assets.existsByCompanyIdAndAssetCode(tenant.getCompanyId(), n)));
+        }
         a.setBookValue(a.getPurchaseCost());
         return toResponse(assets.save(a));
     }
@@ -86,13 +91,27 @@ public class AssetService {
     @Transactional
     public AssetDtos.Response update(Long id, AssetDtos.Request req) {
         FixedAsset a = find(id);
+        if (BAJA.equals(a.getStatus())) {
+            throw new IllegalStateException("Este activo ya está dado de baja: no se puede cambiar.");
+        }
         apply(a, req);
+        // Con otro costo cambia lo que vale en libros; lo que ya se depreció, no.
+        BigDecimal enLibros = a.getPurchaseCost().subtract(a.getAccumulatedDepreciation());
+        if (enLibros.signum() < 0) {
+            throw new IllegalStateException("El costo no puede ser menor que lo que ya se depreció ("
+                    + a.getAccumulatedDepreciation().toPlainString() + ").");
+        }
+        a.setBookValue(enLibros);
         return toResponse(assets.update(a));
     }
 
     @Transactional
     public void delete(Long id) {
-        assets.delete(find(id));
+        FixedAsset a = find(id);
+        if (BAJA.equals(a.getStatus()) || a.getAccumulatedDepreciation().signum() > 0) {
+            throw new IllegalStateException("Este activo ya tiene partidas en contabilidad: en vez de eliminarlo, dale de baja.");
+        }
+        assets.delete(a);
     }
 
     /**
@@ -105,7 +124,7 @@ public class AssetService {
     public AssetDtos.Response dispose(Long id, AssetDtos.DisposeRequest req) {
         Long companyId = tenant.getCompanyId();
         FixedAsset a = find(id);
-        if ("baja".equals(a.getStatus())) {
+        if (BAJA.equals(a.getStatus())) {
             throw new IllegalStateException("El activo ya está dado de baja.");
         }
         LocalDate date = req != null && req.disposalDate() != null ? req.disposalDate() : LocalDate.now();
@@ -126,7 +145,7 @@ public class AssetService {
             a.setDisposalJournalEntryId(saved.getId());
         }
 
-        a.setStatus("baja");
+        a.setStatus(BAJA);
         a.setDisposalDate(date);
         if (req != null && req.notes() != null && !req.notes().isBlank()) a.setNotes(req.notes());
         return toResponse(assets.update(a));
@@ -152,43 +171,24 @@ public class AssetService {
         return new PostingService.Line(null, account.getId(), debit, credit, null, null);
     }
 
-    /** Registra una cuota de depreciación mensual (costo × tasa anual / 12). */
-    @Transactional
-    public AssetDtos.DepreciationResponse depreciate(Long id, LocalDate periodDate) {
-        FixedAsset a = find(id);
-        BigDecimal rate = a.getDepreciationRate() != null ? a.getDepreciationRate() : BigDecimal.ZERO;
-        BigDecimal monthly = a.getPurchaseCost().multiply(rate).divide(TWELVE, 2, RoundingMode.HALF_UP);
-
-        BigDecimal accumulated = a.getAccumulatedDepreciation().add(monthly);
-        if (accumulated.compareTo(a.getPurchaseCost()) > 0) {
-            accumulated = a.getPurchaseCost();
-            monthly = accumulated.subtract(a.getAccumulatedDepreciation());
-        }
-        BigDecimal book = a.getPurchaseCost().subtract(accumulated);
-        a.setAccumulatedDepreciation(accumulated);
-        a.setBookValue(book);
-        assets.update(a);
-
-        AssetDepreciation dep = new AssetDepreciation();
-        dep.setCompanyId(tenant.getCompanyId());
-        dep.setFixedAsset(a);
-        dep.setPeriodDate(periodDate != null ? periodDate : LocalDate.now());
-        dep.setDepreciationAmount(monthly);
-        dep.setAccumulatedAmount(accumulated);
-        dep.setBookValue(book);
-        AssetDepreciation saved = depreciations.save(dep);
-        return new AssetDtos.DepreciationResponse(saved.getId(), saved.getPeriodDate(),
-                saved.getDepreciationAmount(), saved.getAccumulatedAmount(), saved.getBookValue());
-    }
-
     private void apply(FixedAsset a, AssetDtos.Request req) {
-        a.setAssetCode(req.assetCode());
+        // Sin código, un activo nuevo toma el siguiente y uno que ya existe conserva el suyo.
+        if (req.assetCode() != null && !req.assetCode().isBlank()) {
+            String codigo = req.assetCode().trim();
+            if (!codigo.equals(a.getAssetCode()) && assets.existsByCompanyIdAndAssetCode(tenant.getCompanyId(), codigo)) {
+                throw new IllegalStateException("Ya hay un activo con el código " + codigo + ".");
+            }
+            a.setAssetCode(codigo);
+        }
         a.setName(req.name());
         a.setCategory(req.category());
         a.setPurchaseCost(req.purchaseCost() != null ? req.purchaseCost() : BigDecimal.ZERO);
         a.setAcquiredDate(req.acquiredDate());
         a.setSerial(req.serial());
-        a.setStatus(req.status() != null ? req.status() : "active");
+        if (BAJA.equals(req.status())) {
+            throw new IllegalStateException("La baja lleva su partida contable: usa «Dar de baja».");
+        }
+        if (req.status() != null) a.setStatus(req.status());
         a.setDepreciationRate(req.depreciationRate());
         a.setUsefulLifeYears(req.usefulLifeYears());
         a.setNotes(req.notes());

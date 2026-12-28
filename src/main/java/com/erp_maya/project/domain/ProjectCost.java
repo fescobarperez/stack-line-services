@@ -48,9 +48,20 @@ public class ProjectCost {
     @Column(name = "authorization_id")
     private Long authorizationId;
 
+    /** De dónde salió el dinero: caja, banco o registrado (ya está en contabilidad). Nulo si nadie lo dijo. */
+    @Column(name = "paid_with")
+    private String paidWith;
+
+    @Column(name = "bank_movement_id")
+    private Long bankMovementId;
+
     @Column(name = "created_at", updatable = false, insertable = false)
     private Instant createdAt;
 
+    public String getPaidWith() { return paidWith; }
+    public void setPaidWith(String paidWith) { this.paidWith = paidWith; }
+    public Long getBankMovementId() { return bankMovementId; }
+    public void setBankMovementId(Long bankMovementId) { this.bankMovementId = bankMovementId; }
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
     public Long getCompanyId() { return companyId; }

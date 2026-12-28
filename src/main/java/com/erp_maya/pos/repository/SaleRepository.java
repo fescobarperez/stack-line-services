@@ -56,6 +56,11 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
             + "AND (LOWER(s.docNumber) LIKE :q OR LOWER(c.name) LIKE :q OR LOWER(c.nit) LIKE :q) ORDER BY s.id DESC")
     List<Sale> acreditables(Long companyId, String q, Pageable pageable);
 
+    /** Lo facturado al crédito de un proyecto, menos sus notas a la cuenta del cliente. */
+    @Query("SELECT COALESCE(SUM(s.signedTotal), 0) FROM Sale s WHERE s.companyId = :companyId "
+            + "AND s.projectId = :projectId AND s.credit = TRUE AND s.status <> 'cancelled'")
+    java.math.BigDecimal creditForProject(Long companyId, Long projectId);
+
     /** Ventas emitidas contra un proyecto: base del facturado. */
     java.util.List<Sale> findByCompanyIdAndProjectId(Long companyId, Long projectId);
 

@@ -141,9 +141,9 @@ public final class CajaDtos {
             @Nullable ChargeView charge) {}
 
     @Serdeable
-    public record VoidRequest(@NotBlank @Size(max = 300) String reason) {}
+    public record VoidRequest(@NotBlank @Size(max = 300) String reason, @Nullable Boolean voidInvoice) {}
 
-    /** El cobro anulado y, si tenía factura, el aviso de que esa se anula aparte. */
+    /** El cobro anulado y, si su factura sigue vigente, el aviso. */
     @Serdeable
     @JsonInclude(JsonInclude.Include.NON_NULL)
     public record VoidResult(ChargeView charge, @Nullable String warning) {}

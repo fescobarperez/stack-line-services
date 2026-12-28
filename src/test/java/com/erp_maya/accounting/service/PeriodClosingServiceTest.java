@@ -330,8 +330,8 @@ class PeriodClosingServiceTest {
     }
 
     private List<JournalEntryDtos.LineRequest> lineas(String monto) {
-        return List.of(new JournalEntryDtos.LineRequest(cuenta("110101").getId(), new BigDecimal(monto), null),
-                new JournalEntryDtos.LineRequest(cuenta("410101").getId(), null, new BigDecimal(monto)));
+        return List.of(new JournalEntryDtos.LineRequest(cuenta("110101").getId(), new BigDecimal(monto), null, null, null),
+                new JournalEntryDtos.LineRequest(cuenta("410101").getId(), null, new BigDecimal(monto), null, null));
     }
 
     /** Escribe directo en el libro, sin pasar por el candado: lo que ya existía. */
@@ -478,7 +478,7 @@ class PeriodClosingServiceTest {
         AccountingPeriodService lista = new AccountingPeriodService(periodRepo, entryRepo, userRepo, tenant);
         PostingService posting = new PostingService(entryRepo, accountRepo, guardia, settingRepo, null, tenant);
         AccountingReportService reportes = new AccountingReportService(lineRepo, periodRepo, accountRepo, tenant);
-        return new Deps(guardia, lista, new JournalEntryService(entryRepo, accountRepo, guardia, tenant),
+        return new Deps(guardia, lista, new JournalEntryService(entryRepo, accountRepo, null, guardia, posting, tenant),
                 new PeriodClosingService(periodRepo, lista, reportes, posting, accountRepo, settingRepo, userRepo, auditRepo, tenant));
     }
 

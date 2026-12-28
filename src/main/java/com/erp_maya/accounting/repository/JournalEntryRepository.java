@@ -16,6 +16,10 @@ public interface JournalEntryRepository extends JpaRepository<JournalEntry, Long
 
     Optional<JournalEntry> findByIdAndCompanyId(Long id, Long companyId);
 
+    /** Aparta la partida mientras se reversa: dos a la vez dejarían dos espejos. */
+    @Query(value = "SELECT id FROM journal_entries WHERE company_id = :companyId AND id = :id FOR UPDATE", nativeQuery = true)
+    Optional<Long> lockFor(Long companyId, Long id);
+
     /** Las partidas que originó un documento (venta, cobro…). */
     java.util.List<JournalEntry> findByCompanyIdAndSourceTypeAndSourceId(Long companyId, String sourceType, Long sourceId);
 

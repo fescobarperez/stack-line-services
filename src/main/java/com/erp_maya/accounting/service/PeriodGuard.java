@@ -20,13 +20,18 @@ import java.util.List;
 @Singleton
 public class PeriodGuard {
 
-    static final ZoneId GUATEMALA = ZoneId.of("America/Guatemala");
+    public static final ZoneId GUATEMALA = ZoneId.of("America/Guatemala");
     static final DateTimeFormatter DIA = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
     private static final String[] MESES = {"Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
             "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"};
 
     private final AccountingPeriodRepository periods;
+
+    /** «Diciembre 2026». */
+    public static String nombreDe(YearMonth mes) {
+        return MESES[mes.getMonthValue() - 1] + " " + mes.getYear();
+    }
 
     public PeriodGuard(AccountingPeriodRepository periods) {
         this.periods = periods;

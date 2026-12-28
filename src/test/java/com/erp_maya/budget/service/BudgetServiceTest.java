@@ -212,6 +212,15 @@ class BudgetServiceTest {
         assertEquals(12, servicio.get(1L).lines().size());
     }
 
+    @Test
+    void elBorradorSePoneEnVigorYElCerradoNo() {
+        presupuesto.setStatus("draft");
+        assertEquals("active", servicio.activate(1L).status());
+        assertEquals("active", servicio.activate(1L).status());   // otro toque no cambia nada
+        presupuesto.setStatus("closed");
+        assertThrows(IllegalStateException.class, () -> servicio.activate(1L));
+    }
+
     // ── Apoyo ────────────────────────────────────────────────────────────
 
     private static List<String> reales(BudgetDtos.Response r) {

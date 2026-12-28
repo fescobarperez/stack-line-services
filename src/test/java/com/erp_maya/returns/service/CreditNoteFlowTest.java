@@ -13,6 +13,7 @@ import com.erp_maya.inventory.service.InventoryPostingService;
 import com.erp_maya.inventory.service.StockService;
 import com.erp_maya.loyalty.service.SaleLoyaltyService;
 import com.erp_maya.marketing.repository.PromotionUsageRepository;
+import com.erp_maya.bank.service.SaleBankService;
 import com.erp_maya.company.domain.Branch;
 import com.erp_maya.partner.domain.Client;
 import com.erp_maya.pos.domain.CashRegister;
@@ -23,9 +24,11 @@ import com.erp_maya.pos.repository.SaleRepository;
 import com.erp_maya.pos.service.SaleVoidService;
 import com.erp_maya.project.repository.ProjectRepositories;
 import com.erp_maya.receivable.repository.PaymentRepository;
+import com.erp_maya.receivable.service.ClientAdvanceService;
 import com.erp_maya.returns.domain.CreditNote;
 import com.erp_maya.returns.dto.CreditNoteDtos;
 import com.erp_maya.returns.repository.CreditNoteRepository;
+import com.erp_maya.salud.service.SaludInvoiceService;
 import com.erp_maya.security.domain.User;
 import com.erp_maya.security.repository.UserRepository;
 import com.erp_maya.sequence.service.DocumentSequenceService;
@@ -338,6 +341,42 @@ class CreditNoteFlowTest {
         @Override public void anularDeVenta(Sale s, String motivo) {}
     };
 
+    /** Lo que la nota y su anulación le avisan a los bancos, a los anticipos y a Salud; cada uno tiene su prueba. */
+    private final List<String> avisos = new ArrayList<>();
+    private final SaleBankService bancos = new SaleBankService(null, null, null, null, null, null) {
+        @Override public void registrar(Sale d, Map<String, BigDecimal> medios) {
+            medios.forEach((m, v) -> { if (v.signum() != 0) avisos.add("banco " + m + " " + v.stripTrailingZeros().toPlainString()); });
+        }
+        @Override public void deshacer(Sale d) { avisos.add("banco deshace " + d.getDocNumber()); }
+    };
+    private final ClientAdvanceService anticipos = new ClientAdvanceService(null, null, null, null, null, null) {
+        @Override public BigDecimal aplicadoA(Long venta) { return adelantado.getOrDefault(venta, BigDecimal.ZERO); }
+        @Override public void liberar(Sale s) { avisos.add("anticipo libera " + s.getDocNumber()); }
+    };
+    private final SaludInvoiceService salud = new SaludInvoiceService(null, null, null, null, null) {
+        @Override public void facturaAcreditada(Sale v, Sale nota, boolean completa, Long quien) { avisos.add("salud " + (completa ? "completa" : "parcial")); }
+        @Override public void facturaAnulada(Sale v, String motivo, Long quien) { avisos.add("salud anula " + v.getDocNumber()); }
+        @Override public void notaAnulada(Sale nota, Long quien) { avisos.add("salud anula nota " + nota.getDocNumber()); }
+    };
+    private final Map<Long, BigDecimal> adelantado = new HashMap<>();
+
+    @Test
+    void laNotaYSuAnulacionLleganAlBancoALosAnticiposYASalud() {
+        Sale venta = venta("FAC-80", false, "tarjeta", "2", "672");
+        var r = servicio().create(pide(venta, "devolucion", null, "1"), CAJERO);
+        servicio().create(pide(venta, "anulacion", "efectivo"), CAJERO);
+        anulador().anular(r.documentId(), "se emitió por error", CAJERO);
+        assertEquals(List.of("banco tarjeta -336", "salud parcial", "banco efectivo -336", "salud completa",
+                "salud anula nota NCR-000001", "banco deshace NCR-000001", "anticipo libera NCR-000001"), avisos);
+    }
+
+    @Test
+    void loPagadoConAnticipoTambienSePuedeDevolverEnDinero() {
+        Sale venta = venta("FAC-81", true, "credito", "4", "400");
+        adelantado.put(venta.getId(), n("150"));
+        igual("150", servicio().returnable(venta.getId(), CAJERO).moneyLimit());
+    }
+
     private CreditNoteService servicio() {
         return new CreditNoteService(repoNotas(), repoVentas(),
                 repo(PaymentRepository.class, Map.of("paidForSale", a -> pagado.getOrDefault((Long) a[1], BigDecimal.ZERO))),
@@ -345,7 +384,7 @@ class CreditNoteFlowTest {
                 new InventoryPostingService(contabilidad),
                 new DocumentSequenceService(null, null, null) {
                     @Override public String next(String tipo, String serie) { return String.format("NCR-%06d", notas.size() + 1); }
-                }, contabilidad, certificador, SIN_PUNTOS, EMPRESA_ACTUAL);
+                }, contabilidad, certificador, SIN_PUNTOS, bancos, anticipos, salud, EMPRESA_ACTUAL);
     }
 
     private SaleVoidService anulador() {
@@ -358,7 +397,7 @@ class CreditNoteFlowTest {
                     return List.of(e);
                 })), contabilidad, certificador,
                 repo(CompanySettingRepository.class, Map.of("findByCompanyIdAndSettingKey", a -> Optional.empty())),
-                repoNotas(), SIN_PUNTOS, EMPRESA_ACTUAL);
+                repoNotas(), SIN_PUNTOS, bancos, anticipos, salud, EMPRESA_ACTUAL);
     }
 
     @SuppressWarnings("unchecked")

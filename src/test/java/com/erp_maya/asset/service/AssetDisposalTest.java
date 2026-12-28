@@ -85,7 +85,7 @@ class AssetDisposalTest {
         }));
         return new AssetService(falso(FixedAssetRepository.class, Map.of(
                 "findByIdAndCompanyId", a -> Optional.of(activo), "update", a -> a[0])),
-                null, null, plan, new PostingService(entradas, plan, periodos, ajustes, null, tenant), ajustes, tenant);
+                null, null, plan, new PostingService(entradas, plan, periodos, ajustes, null, tenant), ajustes, null, tenant);
     }
 
     private static FixedAsset activo() {

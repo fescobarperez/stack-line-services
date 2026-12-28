@@ -15,6 +15,10 @@ public class ProjectDtos {
                           Long costCenterId, BigDecimal contractedAmount, String currency,
                           LocalDate startDate, LocalDate endDate, String notes, String status) {}
 
+    /** Nulo para quitárselo. */
+    @Serdeable
+    public record CostCenterRequest(Long costCenterId) {}
+
     /**
      * Duplicar un proyecto como plantilla. Nombre y cliente son lo único que se
      * captura: el resto —centro de costo, monto, moneda, fechas y notas— se
@@ -45,7 +49,8 @@ public class ProjectDtos {
     @Serdeable
     public record CostRequest(@NotNull String source, @NotNull BigDecimal amount,
                               String description, Long refId, LocalDate costDate,
-                              Long authorizationId) {}
+                              Long authorizationId, String paidWith, Long cashAccountId,
+                              Long bankAccountId, BigDecimal bankAmount) {}
 
     /** Cobro imputado al proyecto: adelanto, avance o liquidación. */
     @Serdeable
@@ -60,7 +65,7 @@ public class ProjectDtos {
     @Serdeable
     public record CostResponse(Long id, String source, Long refId, String description,
                                BigDecimal amount, LocalDate costDate, BigDecimal quantity,
-                               BigDecimal returned, String unit, String branchName) {}
+                               BigDecimal returned, String unit, String branchName, String paidWith) {}
 
     /** Un cargo de la cotización, para el desglose de gastos en el proyecto. */
     @Serdeable
