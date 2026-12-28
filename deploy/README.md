@@ -153,9 +153,11 @@ docker compose logs -f agents      # Liquibase crea sus tablas en agents_<APP_EN
 ```
 
 Memoria: en una máquina de 2 GB, `AGENTS_MEM_LIMIT=768m` y
-`JAVA_OPTS=-XX:MaxRAMPercentage=50` para el backend. Compilar el agente
-(Kotlin) pide ~1 GB extra durante unos minutos; si la máquina no tiene swap,
-agrega 2 GB antes del primer build.
+`JAVA_OPTS=-XX:MaxRAMPercentage=50` para el backend. Desde GitHub el agente
+llega ya compilado (ver «Publicar cambios»). Solo se compila en el servidor en
+este primer arranque o al correr `deploy.sh agents` a mano: Kotlin pide ~1.5 GB
+extra y tarda de 16 a 50 minutos; si la máquina no tiene swap, agrega 2 GB
+antes.
 
 WhatsApp: Meta exige HTTPS, así que el webhook solo funciona con
 `SITE_ADDRESS` en HTTPS (p. ej. `<ip-con-guiones>.sslip.io`). La URL que se
@@ -182,6 +184,12 @@ Cada repositorio despliega **solo su servicio**, con su propio flujo de GitHub
 tiene el compose), construye solo su imagen, la reinicia con `--no-deps` y
 verifica solo ese servicio: si otro está caído, no tumba este despliegue.
 
+**agents-services se compila en GitHub**, no en el servidor: su flujo arma el
+jar, lo manda por SSH y llama a `deploy.sh agents` con `AGENTS_JAR` (la ruta) y
+`AGENTS_COMMIT` (de qué commit salió). El script lo mete en la imagen
+(`ORIGEN=listo` en su Dockerfile) y borra el archivo al terminar. Siempre
+publica lo último de `main`, también al repetir un despliegue con «Re-run».
+
 El servidor corre **un despliegue a la vez**: `deploy.sh` toma un candado
 (`~/stackline/.deploy.lock`) y, si otro repositorio está desplegando, espera
 a que termine (hasta 40 min, `DEPLOY_LOCK_WAIT`). Construir dos imágenes a la
@@ -193,6 +201,9 @@ evita dos despliegues del mismo repositorio (en GitHub es por repositorio).
 ```bash
 ssh -i ~/.ssh/stackline.pem ubuntu@3.142.8.206 './stackline/stack-line-services/deploy/deploy.sh backend'
 ```
+
+A mano, `deploy.sh agents` compila en el servidor, así que tarda mucho más que
+desde GitHub: déjalo para cuando GitHub no esté disponible.
 
 Sin objetivo el script no hace nada. `deploy.sh auto` (todo lo que cambió) y
 `deploy.sh all` (las cinco imágenes, una tras otra) quedan solo para un primer

@@ -16,6 +16,14 @@
 #   ./deploy.sh auto        rebuilds every service whose source changed
 #   ./deploy.sh all         rebuilds all five services
 #
+# agents can receive its jar already built (its GitHub workflow does this, since
+# compiling Kotlin here takes this machine 16 to 50 minutes):
+#
+#   AGENTS_JAR=/path/app.jar AGENTS_COMMIT=<commit> ./deploy.sh agents
+#
+# AGENTS_COMMIT is the commit the jar was built from. The jar is removed when the
+# script ends. Without AGENTS_JAR the image compiles the code on this server.
+#
 # Deployments never overlap: a server-wide lock makes a second one wait until
 # the first finishes, whichever repository started it. Building two images at
 # once on this machine is what saturates it.
@@ -36,6 +44,10 @@ LOCK_FILE="$HOME/stackline/.deploy.lock"
 # How long a deployment waits for another one before giving up (seconds).
 LOCK_WAIT="${DEPLOY_LOCK_WAIT:-2400}"
 TARGET="${1:-}"
+# A jar only makes sense for its own target; auto and all compile here.
+AGENTS_JAR="${AGENTS_JAR:-}"
+AGENTS_COMMIT="${AGENTS_COMMIT:-}"
+STAGED_JAR=""
 
 say() { printf '\n\033[1m%s\033[0m\n' "$*"; }
 
@@ -45,7 +57,13 @@ cleanup_secret_file() {
     rm -f -- "$OPENAI_KEY_FILE"
   fi
 }
-trap cleanup_secret_file EXIT
+
+cleanup() {
+  cleanup_secret_file
+  if [ -n "$AGENTS_JAR" ]; then rm -f -- "$AGENTS_JAR"; fi
+  if [ -n "$STAGED_JAR" ]; then rm -f -- "$STAGED_JAR"; fi
+}
+trap cleanup EXIT
 
 sync_openai_environment() {
   if [ -z "${OPENAI_KEY_FILE:-}" ]; then
@@ -158,6 +176,15 @@ case "$TARGET" in
   *) echo "Invalid target: $TARGET (use backend|web|agents|console|crawling|configure|auto|all)" >&2; exit 1 ;;
 esac
 
+if [ -n "$AGENTS_JAR" ]; then
+  if [ "$TARGET" != "agents" ]; then
+    echo "AGENTS_JAR only applies to the agents target" >&2; exit 1
+  fi
+  if [ ! -s "$AGENTS_JAR" ] || [ -z "$AGENTS_COMMIT" ]; then
+    echo "AGENTS_JAR needs an existing jar and its AGENTS_COMMIT" >&2; exit 1
+  fi
+fi
+
 # One deployment at a time on this server, whichever repository started it.
 mkdir -p "$(dirname "$LOCK_FILE")"
 exec 9>"$LOCK_FILE"
@@ -204,7 +231,18 @@ git -C "$SERVICES_DIR" pull --ff-only -q origin main
 case "$TARGET" in
   backend) ;;
   web)      git -C "$UI_DIR" pull --ff-only -q origin main ;;
-  agents)   git -C "$AGENTS_DIR" pull --ff-only -q origin main ;;
+  agents)
+    if [ -n "$AGENTS_JAR" ]; then
+      # Up to the commit of the jar, not further: what this repository says is
+      # deployed must be what is running, even if main moved in the meantime.
+      git -C "$AGENTS_DIR" fetch -q origin main
+      git -C "$AGENTS_DIR" merge --ff-only -q "$AGENTS_COMMIT"
+      STAGED_JAR="$AGENTS_DIR/deploy/app.jar"
+      mv -f -- "$AGENTS_JAR" "$STAGED_JAR"
+    else
+      git -C "$AGENTS_DIR" pull --ff-only -q origin main
+    fi
+    ;;
   crawling) git -C "$CRAWLER_DIR" pull --ff-only -q origin "$CRAWLER_BRANCH" ;;
   console)  git -C "$CONSOLE_DIR" pull --ff-only -q origin main ;;
   auto|all)
@@ -290,8 +328,13 @@ else
   echo "  rebuilding: ${build[*]}"
   say "3/4 · Building and starting"
   for service in "${build[@]}"; do
-    echo "  building: $service"
-    docker compose build "$service"
+    if [ "$service" = "agents" ] && [ -n "$STAGED_JAR" ]; then
+      echo "  building: agents (jar compiled by GitHub)"
+      docker compose build --build-arg ORIGEN=listo agents
+    else
+      echo "  building: $service"
+      docker compose build "$service"
+    fi
   done
   case "$TARGET" in
     auto|all)
