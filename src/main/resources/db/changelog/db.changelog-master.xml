@@ -159,6 +159,14 @@
     <include file="changes/127_bank_deposit_type.sql" relativeToChangelogFile="true"/>
     <include file="changes/128_password_reset.sql" relativeToChangelogFile="true"/>
     <include file="changes/129_project_cost_quantity.sql" relativeToChangelogFile="true"/>
+    <include file="changes/130_user_tours.sql" relativeToChangelogFile="true"/>
+    <include file="changes/131_user_tours_operacion.sql" relativeToChangelogFile="true"/>
+    <include file="changes/132_user_tours_inventario.sql" relativeToChangelogFile="true"/>
+    <include file="changes/133_user_tours_analisis.sql" relativeToChangelogFile="true"/>
+    <include file="changes/135_user_tours_crm.sql" relativeToChangelogFile="true"/>
+    <include file="changes/136_user_tours_salud.sql" relativeToChangelogFile="true"/>
+    <include file="changes/138_user_tours_contabilidad.sql" relativeToChangelogFile="true"/>
+    <include file="changes/141_user_tours_administracion.sql" relativeToChangelogFile="true"/>
 
     <!-- Catalog ingestion migrations keep their original paths because they
          may already be registered in the shared development database. -->

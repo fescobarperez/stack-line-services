@@ -132,6 +132,7 @@ public final class PermissionCatalog {
             libre("/api/dashboard"),       // exento en el front: sin él se entra a una pantalla vacía
             libre("/api/nav"),             // contadores del menú
             libre("/api/notifications"),
+            libre("/api/me"),              // lo propio de quien pregunta: qué recorridos ya vio
             libre("/api/search"),          // búsqueda global
             libre("/api/agent"),           // el turno de TINO; lo que haga en el ERP se valida en cada llamada
             libre("/api/authorizations"),  // pedir y resolver: el servicio valida el nivel del aprobador
