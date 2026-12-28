@@ -6,6 +6,7 @@ import com.erp_maya.company.domain.Branch;
 import com.erp_maya.company.domain.Company;
 import com.erp_maya.company.domain.Establishment;
 import com.erp_maya.company.repository.CompanyRepository;
+import com.erp_maya.company.service.CompanyNames;
 import com.erp_maya.fel.domain.FelDocument;
 import com.erp_maya.fel.repository.FelDocumentRepository;
 import com.erp_maya.loyalty.repository.LoyaltyAccountRepository;
@@ -81,8 +82,9 @@ public class SaleTicketService {
 
         // El nombre del ticket es el comercial del establecimiento; la razón
         // social va debajo solo si es distinta.
-        String razon = c != null && c.getName() != null ? c.getName() : "";
-        String comercial = est != null && noVacio(est.getCommercialName()) ? est.getCommercialName().trim() : razon;
+        String razon = CompanyNames.legal(k -> ajuste(companyId, k), c);
+        String comercial = est != null && noVacio(est.getCommercialName()) ? est.getCommercialName().trim()
+                : CompanyNames.trade(k -> ajuste(companyId, k), c);
         String nitTabla = c != null && c.getNit() != null ? c.getNit() : "";
         String direccion = primero(b != null ? b.getAddress() : null,
                 est != null ? est.getAddress() : null, ajuste(companyId, "company.address"));

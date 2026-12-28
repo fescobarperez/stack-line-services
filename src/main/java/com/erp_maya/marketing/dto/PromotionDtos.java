@@ -17,6 +17,9 @@ public final class PromotionDtos {
                           Integer nxmN, Integer nxmM, LocalDate dateStart, LocalDate dateEnd, String description) {}
 
     /**
+     * {@code status} es en qué está hoy: active, paused, scheduled (aún no empieza) o expired
+     * (ya terminó). {@code days} va de 0 = lunes a 6 = domingo, y en un NxM se llevan
+     * {@code nxmN} y se pagan {@code nxmM}.
      * {@code uses}, {@code savings} y {@code tickets} son de siempre. {@code usesMonth} son los usos
      * del mes en curso y {@code usesPrevMonth} los de los mismos días del mes anterior.
      */

@@ -201,7 +201,14 @@ public final class ClinicalDtos {
             @Nullable Instant reminderSentAt,
             @Nullable String feeling,
             @Nullable Instant feelingAt,
-            @Nullable String feelingNote) {}
+            @Nullable String feelingNote,
+            /** Todo lo que ha contado, de lo primero a lo último; `feeling*` es lo último. */
+            List<FollowUpAnswerView> answers) {}
+
+    /** Una respuesta del paciente. `source`: «tino» si contestó por WhatsApp, «recepcion» si alguien la anotó. */
+    @Serdeable
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record FollowUpAnswerView(String source, String feeling, @Nullable String note, Instant at) {}
 
     @Serdeable
     @JsonInclude(JsonInclude.Include.NON_NULL)

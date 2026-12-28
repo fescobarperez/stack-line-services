@@ -15,6 +15,8 @@ public interface PurchaseOrderRepository extends JpaRepository<PurchaseOrder, Lo
 
     Optional<PurchaseOrder> findByIdAndCompanyId(Long id, Long companyId);
 
+    boolean existsByCompanyIdAndDocNumber(Long companyId, String docNumber);
+
     /** Órdenes imputadas a un proyecto: base del costo comprometido. */
     java.util.List<PurchaseOrder> findByCompanyIdAndProjectId(Long companyId, Long projectId);
 }

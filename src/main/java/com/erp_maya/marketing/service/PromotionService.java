@@ -12,6 +12,7 @@ import jakarta.transaction.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.HashMap;
@@ -22,6 +23,11 @@ import java.util.Map;
 public class PromotionService {
 
     private static final ZoneId ZONE = ZoneId.systemDefault();
+    private static final String ACTIVA = "active";
+    private static final String PROGRAMADA = "scheduled";
+    private static final String VENCIDA = "expired";
+    /** Lo que cabe en promotions.product. */
+    private static final int MAX_PRODUCTO = 200;
 
     private final PromotionRepository repository;
     private final PromotionUsageRepository usages;
@@ -102,7 +108,7 @@ public class PromotionService {
     private void apply(Promotion p, PromotionDtos.Request req) {
         p.setName(req.name());
         p.setPromoType(req.promoType());
-        p.setStatus(req.status() != null ? req.status() : "active");
+        p.setStatus(guardado(req.status()));
         p.setValue(req.value());
         p.setCategory(req.category());
         p.setProduct(req.product());
@@ -117,6 +123,45 @@ public class PromotionService {
         p.setDateStart(req.dateStart());
         p.setDateEnd(req.dateEnd());
         p.setDescription(req.description());
+        if (p.getProduct() != null && p.getProduct().length() > MAX_PRODUCTO)
+            throw new IllegalStateException("Son demasiados productos para un combo. Quita alguno.");
+        // Pausada puede quedar a medias: si no, una mal armada no se podría ni pausar.
+        if (ACTIVA.equals(p.getStatus())) comprobar(p);
+    }
+
+    /** Se guarda si está activa o pausada; «programada» y «vencida» las dice la fecha. */
+    private static String guardado(String estado) {
+        return estado == null || PROGRAMADA.equals(estado) || VENCIDA.equals(estado) ? ACTIVA : estado;
+    }
+
+    /** En qué está la promoción ese día: la vencida lo está aunque se haya pausado. */
+    static String estadoAl(Promotion p, LocalDate dia) {
+        if (p.getDateEnd() != null && dia.isAfter(p.getDateEnd())) return VENCIDA;
+        boolean porEmpezar = p.getDateStart() != null && dia.isBefore(p.getDateStart());
+        return porEmpezar && ACTIVA.equals(p.getStatus()) ? PROGRAMADA : p.getStatus();
+    }
+
+    /** Lo que haría que la caja nunca la aplique, o que rebaje lo que nadie quiso. */
+    private static void comprobar(Promotion p) {
+        boolean conProducto = p.getProduct() != null && !p.getProduct().isBlank();
+        boolean conCategoria = p.getCategory() != null && !p.getCategory().isBlank();
+        switch (String.valueOf(p.getPromoType())) {
+            case "nxm" -> {
+                if (!PromotionEngineService.nxmValido(p))
+                    throw new IllegalStateException("Se tiene que llevar más de lo que se paga: en un 3x2 se llevan 3 y se pagan 2.");
+                if (!conProducto && !conCategoria)
+                    throw new IllegalStateException("Elige la categoría o el producto que lleva la promoción.");
+            }
+            case "precio_esp" -> {
+                if (!conProducto) throw new IllegalStateException("Elige el producto que lleva el precio especial.");
+            }
+            case "combo" -> {
+                if (!conProducto) throw new IllegalStateException("Elige los productos del combo.");
+            }
+            default -> { }
+        }
+        if (p.getDateStart() != null && p.getDateEnd() != null && p.getDateEnd().isBefore(p.getDateStart()))
+            throw new IllegalStateException("La promoción termina antes de empezar. Revisa las fechas.");
     }
 
     private Promotion find(Long id) {
@@ -126,7 +171,7 @@ public class PromotionService {
 
     private static PromotionDtos.Response toResponse(Promotion p, Metrics metrics) {
         Metrics m = metrics != null ? metrics : new Metrics(0, BigDecimal.ZERO, 0, 0, 0);
-        return new PromotionDtos.Response(p.getId(), p.getName(), p.getPromoType(), p.getStatus(),
+        return new PromotionDtos.Response(p.getId(), p.getName(), p.getPromoType(), estadoAl(p, LocalDate.now(ZONE)),
                 p.getValue(), p.getCategory(), p.getProduct(), p.getClientType(), p.getBranches(),
                 p.getDays(), p.getHoraInicio(), p.getHoraFin(), p.getMinCompra(),
                 p.getNxmN(), p.getNxmM(), p.getDateStart(), p.getDateEnd(), p.getDescription(),

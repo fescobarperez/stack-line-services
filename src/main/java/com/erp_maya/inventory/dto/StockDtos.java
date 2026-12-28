@@ -32,9 +32,9 @@ public final class StockDtos {
                            BigDecimal available,
                            @Nullable Long locationId, @Nullable String locationName) {}
 
-    /** Renglón del kardex. */
+    /** Renglón del kardex. `sku` es el código con que la empresa conoce el producto. */
     @Serdeable
-    public record Movement(Long id, Long productId, String productName, Long branchId, String branchName,
+    public record Movement(Long id, Long productId, @Nullable String sku, String productName, Long branchId, String branchName,
                            String movementType, BigDecimal quantity, String refType, String refId,
                            Long userId, Instant createdAt,
                            @Nullable Long lotId, @Nullable String lotCode, @Nullable LocalDate lotExpiry,

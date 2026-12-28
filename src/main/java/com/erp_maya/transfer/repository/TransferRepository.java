@@ -14,4 +14,6 @@ public interface TransferRepository extends JpaRepository<Transfer, Long> {
     Page<Transfer> findByCompanyIdOrderByTransferDateDescAndIdDesc(Long companyId, Pageable pageable);
 
     Optional<Transfer> findByIdAndCompanyId(Long id, Long companyId);
+
+    boolean existsByCompanyIdAndDocNumber(Long companyId, String docNumber);
 }

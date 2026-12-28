@@ -40,6 +40,7 @@ public class SupplierService {
         Supplier s = new Supplier();
         s.setCompanyId(tenant.getCompanyId());
         apply(s, req);
+        s.setBalance(req.balance() != null ? req.balance() : java.math.BigDecimal.ZERO);
         return toResponse(repository.save(s));
     }
 
@@ -55,13 +56,13 @@ public class SupplierService {
         repository.delete(find(id));
     }
 
+    /** Sus datos. Lo que se le debe no va aquí: lo mueven sus facturas y pagos (PayableService). */
     private void apply(Supplier s, SupplierDtos.Request req) {
         s.setName(req.name());
         s.setNit(req.nit());
         s.setContact(req.contact());
         s.setPhone(req.phone());
         s.setPaymentTerms(req.paymentTerms());
-        s.setBalance(req.balance() != null ? req.balance() : java.math.BigDecimal.ZERO);
         s.setStatus(req.status() != null ? req.status() : "active");
     }
 

@@ -101,7 +101,9 @@ public final class QuoteDtos {
                            String origin, String channel, String conversationRef,
                            String takenBy, Instant takenAt,
                            int sentVersion, String clientReasonCode, String clientReasonNote,
-                           String priceDisplay, String deliveryAddress) {}
+                           String priceDisplay, String deliveryAddress,
+                           /** Cuándo pasó a venta o a orden de compra; null si no está convertida. */
+                           Instant convertedAt) {}
 
     /** Resumen para el asistente: en qué va cada cotización del cliente. */
     @Serdeable

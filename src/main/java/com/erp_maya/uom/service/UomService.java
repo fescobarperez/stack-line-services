@@ -1,5 +1,7 @@
 package com.erp_maya.uom.service;
 
+import com.erp_maya.catalog.domain.Product;
+import com.erp_maya.catalog.repository.ProductRepository;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.uom.domain.UnitOfMeasure;
@@ -7,22 +9,30 @@ import com.erp_maya.uom.domain.UomConversion;
 import com.erp_maya.uom.dto.UomDtos;
 import com.erp_maya.uom.repository.UnitOfMeasureRepository;
 import com.erp_maya.uom.repository.UomConversionRepository;
+import io.micronaut.core.annotation.Nullable;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.List;
 
 /** Unidades de medida y sus conversiones. */
 @Singleton
 public class UomService {
 
+    private static final BigDecimal MAX_FACTOR = new BigDecimal("1000000");
+
     private final UnitOfMeasureRepository units;
     private final UomConversionRepository conversions;
+    private final ProductRepository products;
     private final TenantContext tenant;
 
-    public UomService(UnitOfMeasureRepository units, UomConversionRepository conversions, TenantContext tenant) {
+    public UomService(UnitOfMeasureRepository units, UomConversionRepository conversions, ProductRepository products,
+                      TenantContext tenant) {
         this.units = units;
         this.conversions = conversions;
+        this.products = products;
         this.tenant = tenant;
     }
 
@@ -50,6 +60,35 @@ public class UomService {
     @Transactional
     public void deleteUnit(Long id) {
         units.delete(findUnit(id));
+    }
+
+    // ── Unidad de compra de un producto ───────────────────────────────────
+    /** Es la misma de la ficha del producto; al recibir una compra, la cantidad se multiplica por el factor. */
+    @Transactional
+    public UomDtos.PurchaseUnitResponse updatePurchaseUnit(Long productId, UomDtos.PurchaseUnitRequest req) {
+        Product p = products.findByIdAndCompanyId(productId, tenant.getCompanyId())
+                .orElseThrow(() -> new ResourceNotFoundException("Producto " + productId + " no encontrado"));
+        String unidad = req.purchaseUnit() == null || req.purchaseUnit().isBlank() ? null : req.purchaseUnit().strip();
+        p.setPurchaseUnit(unidad);
+        p.setPurchaseFactor(factorDeCompra(unidad, req.purchaseFactor()));
+        Product guardado = products.update(p);
+        return new UomDtos.PurchaseUnitResponse(guardado.getId(), guardado.getUnit(), guardado.getPurchaseUnit(),
+                guardado.getPurchaseFactor());
+    }
+
+    /** Cuántas unidades de existencia trae la de compra. Sin unidad de compra es 1: se compra como se guarda. */
+    static BigDecimal factorDeCompra(@Nullable String unidad, @Nullable BigDecimal factor) {
+        if (unidad == null) return BigDecimal.ONE;
+        // La columna guarda 6 decimales.
+        BigDecimal f = factor == null ? BigDecimal.ZERO : factor.setScale(6, RoundingMode.HALF_UP).stripTrailingZeros();
+        if (f.signum() <= 0) {
+            throw new IllegalStateException("Indica cuántas unidades trae cada " + unidad + ": debe ser mayor que cero");
+        }
+        if (f.compareTo(MAX_FACTOR) > 0) {
+            throw new IllegalStateException("Son demasiadas unidades por " + unidad + ": el máximo es "
+                    + MAX_FACTOR.toPlainString());
+        }
+        return f;
     }
 
     // ── Conversiones ──────────────────────────────────────────────────────

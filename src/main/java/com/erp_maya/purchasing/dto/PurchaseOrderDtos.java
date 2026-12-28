@@ -27,7 +27,7 @@ public final class PurchaseOrderDtos {
 
     /** `lotControl`: none · lot · lot_expiry; con lote, la recepción pide el lote de lo que entra. */
     @Serdeable
-    public record ItemResponse(Long id, Long productId, String productName, BigDecimal qtyOrdered,
+    public record ItemResponse(Long id, Long productId, @Nullable String sku, String productName, BigDecimal qtyOrdered,
                                BigDecimal qtyReceived, BigDecimal unitCost, String lotControl) {}
 
     @Serdeable

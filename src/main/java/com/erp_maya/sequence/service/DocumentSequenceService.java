@@ -3,8 +3,12 @@ package com.erp_maya.sequence.service;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.sequence.domain.DocumentSequence;
 import com.erp_maya.sequence.repository.DocumentSequenceRepository;
+import com.erp_maya.settings.domain.CompanySetting;
+import com.erp_maya.settings.repository.CompanySettingRepository;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
+
+import java.util.function.Predicate;
 
 /**
  * Numeración correlativa de documentos.
@@ -16,12 +20,56 @@ import jakarta.transaction.Transactional;
 @Singleton
 public class DocumentSequenceService {
 
+    /** Documentos con prefijo propio. El de las compras y las transferencias lo elige la empresa en Configuración. */
+    public enum Numbered {
+        PURCHASE_ORDER("OC", "seq.oc_prefix"),
+        TRANSFER("TR", "seq.transfer_prefix"),
+        FIXED_ASSET("AF", "seq.asset_prefix");
+
+        private final String type;
+        private final String settingKey;
+
+        Numbered(String type, String settingKey) {
+            this.type = type;
+            this.settingKey = settingKey;
+        }
+
+        /** Con que empieza el número: lo que escribió la empresa, con un guion, o el de siempre. */
+        String prefix(String guardado) {
+            String limpio = guardado == null ? "" : guardado.trim().toUpperCase();
+            // La columna es de 12 y el guion ocupa uno.
+            limpio = limpio.substring(0, Math.min(11, limpio.length())).replaceAll("-+$", "");
+            return (limpio.isEmpty() ? type : limpio) + "-";
+        }
+    }
+
     private final DocumentSequenceRepository sequences;
+    private final CompanySettingRepository settings;
     private final TenantContext tenant;
 
-    public DocumentSequenceService(DocumentSequenceRepository sequences, TenantContext tenant) {
+    public DocumentSequenceService(DocumentSequenceRepository sequences, CompanySettingRepository settings,
+                                   TenantContext tenant) {
         this.sequences = sequences;
+        this.settings = settings;
         this.tenant = tenant;
+    }
+
+    /**
+     * El siguiente número de un documento con prefijo propio. Cambiar el prefijo
+     * no reinicia la cuenta: después de OC-000012 sigue ORD-000013.
+     *
+     * @param usado si ese número ya lo tiene otro documento (uno que se escribió a
+     *              mano o que vino de otro sistema): se salta
+     */
+    @Transactional
+    public String next(Numbered doc, Predicate<String> usado) {
+        String prefijo = doc.prefix(settings.findByCompanyIdAndSettingKey(tenant.getCompanyId(), doc.settingKey)
+                .map(CompanySetting::getSettingValue).orElse(null));
+        String numero;
+        do {
+            numero = next(doc.type, "A", prefijo);
+        } while (usado.test(numero));
+        return numero;
     }
 
     /**
@@ -35,6 +83,10 @@ public class DocumentSequenceService {
      */
     @Transactional
     public String next(String docType, String series) {
+        return next(docType, series, null);
+    }
+
+    private String next(String docType, String series, String prefijo) {
         Long companyId = tenant.getCompanyId();
         String s = series != null && !series.isBlank() ? series : "A";
 
@@ -50,6 +102,7 @@ public class DocumentSequenceService {
 
         long number = seq.getNextNumber();
         seq.setNextNumber(number + 1);
+        if (prefijo != null) seq.setPrefix(prefijo);
         sequences.update(seq);
 
         int pad = seq.getPadding() != null ? seq.getPadding() : 6;

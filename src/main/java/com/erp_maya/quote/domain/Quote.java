@@ -157,6 +157,10 @@ public class Quote {
     @Column(name = "taken_at")
     private Instant takenAt;
 
+    /** Cuándo pasó a venta o a orden de compra; nulo si no está convertida. */
+    @Column(name = "converted_at")
+    private Instant convertedAt;
+
     /** Sube cada vez que pasa a 'enviada': la decisión del cliente es sobre UNA versión. */
     @Column(name = "sent_version", nullable = false)
     private int sentVersion;
@@ -216,6 +220,8 @@ public class Quote {
 
     public Instant getTakenAt() { return takenAt; }
     public void setTakenAt(Instant takenAt) { this.takenAt = takenAt; }
+    public Instant getConvertedAt() { return convertedAt; }
+    public void setConvertedAt(Instant convertedAt) { this.convertedAt = convertedAt; }
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }

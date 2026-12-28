@@ -72,9 +72,8 @@ public class QuoteMailService {
                     "El correo saliente está desactivado; la cotización no se envió."));
         }
 
-        String empresa = companies.findById(companyId)
-                .map(c -> c.getName()).filter(n -> n != null && !n.isBlank())
-                .orElse("nuestra empresa");
+        String nombre = pdf.nombre(companyId, companies.findById(companyId).orElse(null));
+        String empresa = nombre.isBlank() ? "nuestra empresa" : nombre;
         byte[] adjunto;
         try {
             adjunto = pdf.generar(q);

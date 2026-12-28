@@ -72,13 +72,14 @@ public class BranchService {
         b.setName(req.name());
         b.setAddress(req.address());
         b.setStatus(req.status() != null ? req.status() : "active");
-        b.setEstablishment(resolveEstablishment(req.establishmentId()));
+        // Sin establecimiento en la petición se conserva el que tiene: de ahí salen
+        // el nombre comercial y la dirección de sus tickets.
+        if (req.establishmentId() != null) {
+            b.setEstablishment(resolveEstablishment(req.establishmentId()));
+        }
     }
 
     private Establishment resolveEstablishment(Long establishmentId) {
-        if (establishmentId == null) {
-            return null;
-        }
         return establishments.findByIdAndCompanyId(establishmentId, tenant.getCompanyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Establecimiento " + establishmentId + " no encontrado"));
     }

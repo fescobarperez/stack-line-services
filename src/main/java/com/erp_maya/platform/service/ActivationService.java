@@ -28,6 +28,8 @@ import java.util.Map;
 public class ActivationService {
 
     static final int MIN_PASSWORD = 8;
+    /** Qué se le pide a una contraseña ({@link #passwordOk}). */
+    public static final String PASSWORD_RULE = "Mínimo 8 caracteres, con letras y números";
 
     private final UserInvitationRepository invitations;
     private final UserRepository users;
@@ -68,7 +70,7 @@ public class ActivationService {
         Valida v = validar(req.token());
         if (!passwordOk(req.password())) {
             throw new PlatformException(HttpStatus.BAD_REQUEST, "VALIDATION", "Revisa los campos marcados",
-                    Map.of("password", "Mínimo 8 caracteres, con letras y números"));
+                    Map.of("password", PASSWORD_RULE));
         }
         User u = v.user();
         u.setPasswordHash(passwordEncoder.encode(req.password()));

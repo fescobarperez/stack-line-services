@@ -8,6 +8,7 @@ import com.erp_maya.company.repository.BranchRepository;
 import com.erp_maya.marketing.domain.Promotion;
 import com.erp_maya.marketing.dto.PromotionEngineDtos.ApplyRequest;
 import com.erp_maya.marketing.dto.PromotionEngineDtos.CartItem;
+import com.erp_maya.marketing.dto.PromotionEngineDtos.LineDiscount;
 import com.erp_maya.marketing.repository.PromotionRepository;
 import org.junit.jupiter.api.Test;
 
@@ -63,6 +64,111 @@ class PromotionScopeTest {
         assertEquals(0, motor.maximoPorProducto(pedido("Hogar", 2L), hoy, LocalTime.of(11, 0)).get(1L).signum(), "otra sucursal");
         p.setStatus("inactive");
         assertEquals(0, motor.maximoPorProducto(pedido("Hogar", 1L), hoy, LocalTime.of(11, 0)).get(1L).signum());
+    }
+
+    /** La pantalla guarda 0 = lunes … 6 = domingo. */
+    @Test
+    void seAplicaLosDiasQueSeEligieron() {
+        LocalDate lunes = LocalDate.of(2026, 12, 21);
+        for (int elegido = 0; elegido < 7; elegido++) {
+            Promotion p = hogar();
+            p.setDays(String.valueOf(elegido));
+            for (int dia = 0; dia < 7; dia++) {
+                BigDecimal rebaja = motor(p).apply(pedido("Hogar", 1L), lunes.plusDays(dia), LocalTime.NOON).totalDiscount();
+                assertEquals(elegido == dia, rebaja.signum() > 0, "elegido " + elegido + ", hoy " + dia);
+            }
+        }
+    }
+
+    @Test
+    void enUnNxMSeLlevanNYSePaganM() {
+        assertEquals(new BigDecimal("10.00"), nxm(2, 1, 3), "2x1 con 3: se regala una");
+        assertEquals(new BigDecimal("10.00"), nxm(3, 2, 3), "3x2 con 3: se regala una");
+        assertEquals(new BigDecimal("10.00"), nxm(3, 2, 5));
+        assertEquals(new BigDecimal("20.00"), nxm(3, 2, 6));
+        assertEquals(new BigDecimal("20.00"), nxm(3, 1, 3), "3x1: se pagan una y se regalan dos");
+        assertEquals(0, nxm(3, 2, 2).signum());
+        assertEquals(0, nxm(2, 2, 4).signum(), "llevar lo mismo que se paga no es promoción");
+        assertEquals(0, nxm(2, 0, 4).signum(), "nunca gratis del todo");
+    }
+
+    /** Lo que rebaja un NxM de cafés de Q10 a quien lleva esa cantidad. */
+    private static BigDecimal nxm(int lleva, int paga, int cantidad) {
+        Promotion p = promo("nxm", null);
+        p.setProduct("Café");
+        p.setNxmN(lleva);
+        p.setNxmM(paga);
+        return rebaja(p, item(1, "Café", "Bebidas", cantidad, 10));
+    }
+
+    @Test
+    void elMontoFijoYElMinimoSoloRebajanDeSuCategoria() {
+        CartItem mesa = item(1, "Mesa", "Hogar", 1, 60);
+        CartItem pala = item(2, "Pala", "Jardines", 1, 140);
+        for (String tipo : List.of("monto_fijo", "min_compra")) {
+            Promotion p = promo(tipo, "50");
+            p.setMinCompra(new BigDecimal("200"));
+            assertEquals(List.of(new BigDecimal("15.00"), new BigDecimal("35.00")), renglones(p, mesa, pala), tipo + " en todo");
+            p.setCategory("Hogar");
+            assertEquals(List.of(new BigDecimal("50.00"), new BigDecimal("0.00")), renglones(p, mesa, pala), tipo + " en Hogar");
+            p.setCategory("Bebidas");
+            assertEquals(0, rebaja(p, mesa, pala).signum(), tipo + " sin nada de su categoría");
+            p.setCategory(null);
+            p.setProduct("pala ");
+            assertEquals(List.of(new BigDecimal("0.00"), new BigDecimal("50.00")), renglones(p, mesa, pala), tipo + " en un producto");
+        }
+    }
+
+    @Test
+    void elPorcentajeDeUnProductoNoTocaALosDemas() {
+        Promotion p = promo("pct_desc", "10");
+        p.setProduct("Mesa");
+        assertEquals(List.of(new BigDecimal("6.00"), new BigDecimal("0.00")),
+                renglones(p, item(1, "Mesa", "Hogar", 1, 60), item(2, "Pala", "Jardines", 1, 140)));
+    }
+
+    @Test
+    void unNxMSinProductoNiCategoriaNoRegalaNada() {
+        Promotion p = promo("nxm", null);
+        p.setNxmN(2);
+        p.setNxmM(1);
+        assertEquals(0, rebaja(p, item(1, "Mesa", "Hogar", 4, 60)).signum());
+        p.setCategory("Hogar");
+        assertEquals(new BigDecimal("120.00"), rebaja(p, item(1, "Mesa", "Hogar", 4, 60)));
+    }
+
+    @Test
+    void elComboPideTodosSusProductosAunqueLlevenComasEnElNombre() {
+        Promotion p = promo("combo", "10");
+        p.setProduct("Tornillo 1/2, zinc, Mesa");
+        CartItem tornillo = item(1, "Tornillo 1/2, zinc", "Ferretería", 1, 40);
+        CartItem mesa = item(2, "Mesa", "Hogar", 1, 60);
+        CartItem pala = item(3, "Pala", "Jardines", 1, 100);
+        assertEquals(List.of(new BigDecimal("4.00"), new BigDecimal("6.00"), new BigDecimal("0.00")), renglones(p, tornillo, mesa, pala));
+        assertEquals(0, rebaja(p, mesa, pala).signum(), "falta el tornillo");
+        assertEquals(0, rebaja(p, item(4, "Tornillo", "Ferretería", 1, 40), mesa).signum(), "ese es otro tornillo");
+    }
+
+    private static Promotion promo(String tipo, String valor) {
+        Promotion p = new Promotion();
+        p.setId(9L);
+        p.setName("Prueba");
+        p.setPromoType(tipo);
+        p.setValue(valor == null ? null : new BigDecimal(valor));
+        return p;
+    }
+
+    private static CartItem item(long id, String nombre, String categoria, int cantidad, int precio) {
+        return new CartItem(id, nombre, categoria, BigDecimal.valueOf(cantidad), BigDecimal.valueOf(precio));
+    }
+
+    private static List<BigDecimal> renglones(Promotion p, CartItem... items) {
+        return motor(p).apply(new ApplyRequest(List.of(items), null, 1L), LocalDate.of(2026, 12, 23), LocalTime.NOON)
+                .lines().stream().map(LineDiscount::discount).toList();
+    }
+
+    private static BigDecimal rebaja(Promotion p, CartItem... items) {
+        return renglones(p, items).stream().reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /** Lo que descuenta «10 % en Hogar, solo en Central» a un producto de Q100. */

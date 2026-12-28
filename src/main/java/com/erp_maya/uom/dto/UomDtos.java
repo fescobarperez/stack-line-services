@@ -1,8 +1,10 @@
 package com.erp_maya.uom.dto;
 
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.serde.annotation.Serdeable;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
 
@@ -17,6 +19,17 @@ public final class UomDtos {
     @Serdeable
     public record UnitResponse(Long id, String code, String name, String symbol, String uomType,
                                Boolean isBase, Boolean active) {}
+
+    /**
+     * En qué se compra un producto y cuántas unidades de existencia trae.
+     * Sin unidad, se compra como se guarda.
+     */
+    @Serdeable
+    public record PurchaseUnitRequest(@Nullable @Size(max = 40) String purchaseUnit, @Nullable BigDecimal purchaseFactor) {}
+
+    @Serdeable
+    public record PurchaseUnitResponse(Long productId, String unit, @Nullable String purchaseUnit,
+                                       BigDecimal purchaseFactor) {}
 
     @Serdeable
     public record ConversionRequest(@NotNull Long fromUomId, @NotNull Long toUomId, @NotNull BigDecimal factor) {}

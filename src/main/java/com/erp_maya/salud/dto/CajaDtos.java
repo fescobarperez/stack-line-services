@@ -205,14 +205,17 @@ public final class CajaDtos {
             long daysLeft,
             @Nullable String reminderStatus,
             @Nullable Instant reminderSentAt,
-            /** El paciente ya contestó el recordatorio (sin decir qué, si no hay permiso clínico). */
+            /** Ya se sabe cómo sigue, por WhatsApp o por teléfono (sin decir qué, si no hay permiso clínico). */
             boolean answered,
+            /** Contestó él mismo por WhatsApp; falso si lo anotó recepción por teléfono. */
+            boolean answeredByWhatsapp,
             @Nullable Long caseId,
             @Nullable String caseTitle,
             @Nullable String notes,
             @Nullable String feeling,
             @Nullable Instant feelingAt,
-            @Nullable String feelingNote) {}
+            @Nullable String feelingNote,
+            @Nullable List<ClinicalDtos.FollowUpAnswerView> answers) {}
 
     /** Lo que contestó el paciente al recordatorio del control. `phone` lo manda el asistente para comprobar que es él. */
     @Serdeable

@@ -12,6 +12,7 @@ import com.erp_maya.security.repository.RoleRepository;
 import com.erp_maya.security.repository.UserRepository;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
+import com.erp_maya.platform.service.ActivationService;
 import com.erp_maya.platform.service.SubscriptionService;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
@@ -121,6 +122,9 @@ public class UserService {
         u.setWhatsappAlerts(avisos);
         // Solo re-hashea si viene password (en update se omite para conservar el actual).
         if (req.password() != null && !req.password().isBlank()) {
+            if (!ActivationService.passwordOk(req.password())) {
+                throw new IllegalStateException("La contraseña no sirve. " + ActivationService.PASSWORD_RULE + ".");
+            }
             u.setPasswordHash(passwordEncoder.encode(req.password()));
         }
     }

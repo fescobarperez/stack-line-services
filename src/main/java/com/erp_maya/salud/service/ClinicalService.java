@@ -10,6 +10,7 @@ import com.erp_maya.salud.domain.EncounterAddendum;
 import com.erp_maya.salud.domain.EncounterDiagnosis;
 import com.erp_maya.salud.domain.EncounterRow;
 import com.erp_maya.salud.domain.FollowUp;
+import com.erp_maya.salud.domain.FollowUpAnswer;
 import com.erp_maya.salud.domain.PatientMedication;
 import com.erp_maya.salud.domain.PatientRow;
 import com.erp_maya.salud.domain.PrescriptionItem;
@@ -23,6 +24,7 @@ import com.erp_maya.salud.repository.EncounterAddendumRepository;
 import com.erp_maya.salud.repository.EncounterDiagnosisRepository;
 import com.erp_maya.salud.repository.EncounterRepository;
 import com.erp_maya.salud.repository.EncounterRowRepository;
+import com.erp_maya.salud.repository.FollowUpAnswerRepository;
 import com.erp_maya.salud.repository.FollowUpRepository;
 import com.erp_maya.salud.repository.PatientAllergyRepository;
 import com.erp_maya.salud.repository.PatientMedicationRepository;
@@ -44,6 +46,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 
 import static com.erp_maya.salud.service.ClinicalRules.BORRADOR;
 import static com.erp_maya.salud.service.ClinicalRules.CASO_ABIERTO;
@@ -89,6 +92,7 @@ public class ClinicalService {
     private final EncounterAddendumRepository addenda;
     private final ClinicalCaseRepository cases;
     private final FollowUpRepository followUps;
+    private final FollowUpAnswerRepository answers;
     private final Cie10Repository cie10;
     private final AppointmentRepository appointments;
     private final AppointmentTypeRepository types;
@@ -102,7 +106,7 @@ public class ClinicalService {
     public ClinicalService(EncounterRepository encounters, EncounterRowRepository encounterRows,
                            EncounterDiagnosisRepository diagnoses, PrescriptionItemRepository prescriptions,
                            EncounterAddendumRepository addenda, ClinicalCaseRepository cases,
-                           FollowUpRepository followUps, Cie10Repository cie10,
+                           FollowUpRepository followUps, FollowUpAnswerRepository answers, Cie10Repository cie10,
                            AppointmentRepository appointments, AppointmentTypeRepository types,
                            PatientRowRepository patientRows, PatientAllergyRepository allergies,
                            PatientMedicationRepository medications, AccessLogRepository accessLog,
@@ -114,6 +118,7 @@ public class ClinicalService {
         this.addenda = addenda;
         this.cases = cases;
         this.followUps = followUps;
+        this.answers = answers;
         this.cie10 = cie10;
         this.appointments = appointments;
         this.types = types;
@@ -300,8 +305,9 @@ public class ClinicalService {
         Map<Long, String> titulos = new HashMap<>();
         List<ClinicalCase> casos = cases.findByPatientIdAndCompanyIdOrderByOpenedAtDesc(patientId, companyId);
         casos.forEach(c -> titulos.put(c.getId(), c.getTitle()));
-        for (FollowUp f : followUps.findByPatientIdAndCompanyIdOrderByDueOn(patientId, companyId)) {
-            controles.computeIfAbsent(f.getCaseId(), k -> new ArrayList<>()).add(toView(f, titulos.get(f.getCaseId()), hoy));
+        for (ClinicalDtos.FollowUpView f : views(followUps.findByPatientIdAndCompanyIdOrderByDueOn(patientId, companyId),
+                f -> titulos.get(f.getCaseId()), hoy)) {
+            controles.computeIfAbsent(f.caseId(), k -> new ArrayList<>()).add(f);
         }
         // Abiertos primero; dentro de cada grupo, el más reciente arriba.
         List<ClinicalDtos.CaseView> out = casos.stream()
@@ -360,7 +366,8 @@ public class ClinicalService {
         f.setStatus(FU_CANCELADO);
         f.setClosedAt(Instant.now());
         followUps.update(f);
-        return toView(f, cases.findById(f.getCaseId()).map(ClinicalCase::getTitle).orElse(null), PatientRules.today());
+        String titulo = cases.findById(f.getCaseId()).map(ClinicalCase::getTitle).orElse(null);
+        return views(List.of(f), x -> titulo, PatientRules.today()).get(0);
     }
 
     @Transactional
@@ -553,11 +560,17 @@ public class ClinicalService {
         return new ClinicalDtos.VitalsView(sis, dia, fc, fr, temp, spo2, peso, talla, dolor, ClinicalRules.bmi(peso, talla));
     }
 
-    static ClinicalDtos.FollowUpView toView(FollowUp f, @Nullable String caseTitle, LocalDate hoy) {
+    /** Los controles con todo lo que ha contado el paciente (una sola consulta para todos). */
+    private List<ClinicalDtos.FollowUpView> views(List<FollowUp> controles, Function<FollowUp, String> titulo, LocalDate hoy) {
+        Map<Long, List<FollowUpAnswer>> dichas = FollowUpService.byFollowUp(answers, controles.stream().map(FollowUp::getId).toList());
+        return controles.stream().map(f -> toView(f, titulo.apply(f), dichas.getOrDefault(f.getId(), List.of()), hoy)).toList();
+    }
+
+    static ClinicalDtos.FollowUpView toView(FollowUp f, @Nullable String caseTitle, List<FollowUpAnswer> dichas, LocalDate hoy) {
         return new ClinicalDtos.FollowUpView(f.getId(), f.getCaseId(), caseTitle, f.getDueOn(), f.getTypeId(),
                 f.getProfessionalId(), f.getNotes(), f.getStatus(), f.getAppointmentId(),
                 ChronoUnit.DAYS.between(hoy, f.getDueOn()), f.getReminderStatus(), f.getReminderSentAt(),
-                f.getFeeling(), f.getFeelingAt(), f.getFeelingNote());
+                f.getFeeling(), f.getFeelingAt(), f.getFeelingNote(), FollowUpService.views(dichas));
     }
 
     private ClinicalDtos.CaseView caseView(ClinicalCase c) {
@@ -565,9 +578,9 @@ public class ClinicalService {
         List<ClinicalDtos.EncounterSummary> consultas = encounterRows
                 .findByPatientIdAndCompanyIdOrderByCreatedAtDesc(c.getPatientId(), c.getCompanyId()).stream()
                 .filter(r -> Objects.equals(r.getCaseId(), c.getId())).map(ClinicalService::summary).toList();
-        List<ClinicalDtos.FollowUpView> controles = followUps
+        List<ClinicalDtos.FollowUpView> controles = views(followUps
                 .findByPatientIdAndCompanyIdOrderByDueOn(c.getPatientId(), c.getCompanyId()).stream()
-                .filter(f -> Objects.equals(f.getCaseId(), c.getId())).map(f -> toView(f, c.getTitle(), hoy)).toList();
+                .filter(f -> Objects.equals(f.getCaseId(), c.getId())).toList(), f -> c.getTitle(), hoy);
         return new ClinicalDtos.CaseView(c.getId(), c.getTitle(), c.getStatus(), c.getOpenedAt(), c.getClosedAt(),
                 c.getOutcome(), consultas, controles);
     }

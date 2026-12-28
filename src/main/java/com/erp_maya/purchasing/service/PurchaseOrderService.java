@@ -16,6 +16,7 @@ import com.erp_maya.purchasing.dto.PurchaseOrderDtos;
 import com.erp_maya.purchasing.repository.PurchaseOrderRepository;
 import com.erp_maya.security.domain.User;
 import com.erp_maya.security.repository.UserRepository;
+import com.erp_maya.sequence.service.DocumentSequenceService;
 import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.Pageable;
@@ -24,7 +25,6 @@ import jakarta.transaction.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -41,12 +41,13 @@ public class PurchaseOrderService {
     private final StockService stockService;
     private final UserRepository users;
     private final PostingService posting;
+    private final DocumentSequenceService sequences;
     private final TenantContext tenant;
 
     public PurchaseOrderService(PurchaseOrderRepository orders, ProductRepository products,
                                 SupplierRepository suppliers, BranchRepository branches,
                                 StockService stockService, UserRepository users, PostingService posting,
-                                TenantContext tenant) {
+                                DocumentSequenceService sequences, TenantContext tenant) {
         this.orders = orders;
         this.products = products;
         this.suppliers = suppliers;
@@ -54,6 +55,7 @@ public class PurchaseOrderService {
         this.stockService = stockService;
         this.users = users;
         this.posting = posting;
+        this.sequences = sequences;
         this.tenant = tenant;
     }
 
@@ -74,7 +76,8 @@ public class PurchaseOrderService {
         PurchaseOrder po = new PurchaseOrder();
         po.setCompanyId(companyId);
         po.setDocNumber(req.docNumber() != null && !req.docNumber().isBlank()
-                ? req.docNumber() : "OC-" + Instant.now().toEpochMilli());
+                ? req.docNumber() : sequences.next(DocumentSequenceService.Numbered.PURCHASE_ORDER,
+                        n -> orders.existsByCompanyIdAndDocNumber(companyId, n)));
         po.setOrderDate(req.orderDate());
         po.setNotes(req.notes());
         // Imputar la OC a un proyecto la cuenta como comprometido hasta que
@@ -233,6 +236,7 @@ public class PurchaseOrderService {
     private static PurchaseOrderDtos.Response toResponse(PurchaseOrder po) {
         var items = po.getItems().stream().map(i -> new PurchaseOrderDtos.ItemResponse(
                 i.getId(), i.getProduct() != null ? i.getProduct().getId() : null,
+                i.getProduct() != null ? i.getProduct().getSku() : null,
                 i.getProduct() != null ? i.getProduct().getName() : null,
                 i.getQtyOrdered(), i.getQtyReceived(), i.getUnitCost(),
                 i.getProduct() != null && i.getProduct().getLotControl() != null

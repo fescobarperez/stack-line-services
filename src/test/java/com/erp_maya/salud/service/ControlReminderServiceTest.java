@@ -2,12 +2,14 @@ package com.erp_maya.salud.service;
 
 import com.erp_maya.salud.domain.ControlReminderCandidate;
 import com.erp_maya.salud.domain.FollowUp;
+import com.erp_maya.salud.domain.FollowUpAnswer;
 import com.erp_maya.salud.domain.FollowUpRow;
 import com.erp_maya.salud.dto.CajaDtos;
 import org.junit.jupiter.api.Test;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -84,17 +86,32 @@ class ControlReminderServiceTest {
 
     @Test
     void recepcionNoVeElCasoNiLaRespuestaPeroSabeQueContesto() {
-        CajaDtos.FollowUpItem r = FollowUpService.item(fila(), LocalDate.of(2026, 11, 15), false);
+        CajaDtos.FollowUpItem r = FollowUpService.item(fila(), List.of(dicha("recepcion", "Ya no camina bien")), LocalDate.of(2026, 11, 15), false);
         assertEquals(-2, r.daysLeft());
         assertTrue(r.answered());
         assertNull(r.caseTitle());
         assertNull(r.notes());
         assertNull(r.feeling());
+        assertNull(r.answers());
+        assertFalse(r.answeredByWhatsapp(), "lo anotó recepción: no contestó por WhatsApp");
 
-        CajaDtos.FollowUpItem m = FollowUpService.item(fila(), LocalDate.of(2026, 11, 10), true);
+        CajaDtos.FollowUpItem m = FollowUpService.item(fila(), List.of(dicha("recepcion", "Ya no camina bien"), dicha("tino", null)), LocalDate.of(2026, 11, 10), true);
         assertEquals(3, m.daysLeft());
         assertEquals("Lumbalgia", m.caseTitle());
         assertEquals("peor", m.feeling());
+        assertTrue(m.answeredByWhatsapp());
+        assertEquals(2, m.answers().size());
+        assertEquals("Ya no camina bien", m.answers().get(0).note());
+    }
+
+    private static FollowUpAnswer dicha(String por, String nota) {
+        FollowUpAnswer a = new FollowUpAnswer();
+        a.setFollowUpId(9L);
+        a.setSource(por);
+        a.setFeeling("peor");
+        a.setNote(nota);
+        a.setCreatedAt(AHORA);
+        return a;
     }
 
     @Test

@@ -343,7 +343,7 @@ class CreditNoteFlowTest {
                 repo(PaymentRepository.class, Map.of("paidForSale", a -> pagado.getOrDefault((Long) a[1], BigDecimal.ZERO))),
                 repoCajas(), repoUsuarios(), repo(ProjectRepositories.Projects.class, Map.of()), existencias,
                 new InventoryPostingService(contabilidad),
-                new DocumentSequenceService(null, null) {
+                new DocumentSequenceService(null, null, null) {
                     @Override public String next(String tipo, String serie) { return String.format("NCR-%06d", notas.size() + 1); }
                 }, contabilidad, certificador, SIN_PUNTOS, EMPRESA_ACTUAL);
     }

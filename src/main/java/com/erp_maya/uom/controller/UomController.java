@@ -45,6 +45,12 @@ public class UomController {
         service.deleteUnit(id);
     }
 
+    /** En qué se compra un producto: la recepción de la compra multiplica por ese factor. */
+    @Put("/products/{productId}")
+    public UomDtos.PurchaseUnitResponse updatePurchaseUnit(Long productId, @Valid @Body UomDtos.PurchaseUnitRequest request) {
+        return service.updatePurchaseUnit(productId, request);
+    }
+
     @Get("/conversions")
     public List<UomDtos.ConversionResponse> listConversions() {
         return service.listConversions();

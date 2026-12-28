@@ -3,8 +3,11 @@ package com.erp_maya.salud.service;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.salud.domain.FollowUp;
+import com.erp_maya.salud.domain.FollowUpAnswer;
 import com.erp_maya.salud.domain.FollowUpRow;
 import com.erp_maya.salud.dto.CajaDtos;
+import com.erp_maya.salud.dto.ClinicalDtos;
+import com.erp_maya.salud.repository.FollowUpAnswerRepository;
 import com.erp_maya.salud.repository.FollowUpRepository;
 import com.erp_maya.salud.repository.FollowUpRowRepository;
 import io.micronaut.core.annotation.Nullable;
@@ -15,6 +18,8 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 import static com.erp_maya.salud.service.SaludAccess.AGENDA;
 import static com.erp_maya.salud.service.SaludAccess.CLINICAL;
@@ -35,14 +40,20 @@ public class FollowUpService {
 
     static final int MAX_DIAS = 90;
     private static final int LIMITE = 300;
+    /** Por dónde llegó la respuesta. */
+    static final String TINO = "tino";
+    static final String RECEPCION = "recepcion";
 
     private final FollowUpRowRepository rows;
     private final FollowUpRepository followUps;
+    private final FollowUpAnswerRepository answers;
     private final TenantContext tenant;
 
-    public FollowUpService(FollowUpRowRepository rows, FollowUpRepository followUps, TenantContext tenant) {
+    public FollowUpService(FollowUpRowRepository rows, FollowUpRepository followUps, FollowUpAnswerRepository answers,
+                           TenantContext tenant) {
         this.rows = rows;
         this.followUps = followUps;
+        this.answers = answers;
         this.tenant = tenant;
     }
 
@@ -53,8 +64,8 @@ public class FollowUpService {
         int d = days == null ? 30 : Math.max(0, Math.min(MAX_DIAS, days));
         LocalDate hoy = PatientRules.today();
         boolean clinico = actor.can(CLINICAL, VER) && !actor.service();
-        return rows.pending(tenant.getCompanyId(), hoy.plusDays(d), professionalId == null ? 0L : professionalId, LIMITE)
-                .stream().map(r -> item(r, hoy, clinico)).toList();
+        return items(rows.pending(tenant.getCompanyId(), hoy.plusDays(d), professionalId == null ? 0L : professionalId, LIMITE),
+                hoy, clinico);
     }
 
     /** Los vencidos, para el reporte. */
@@ -62,14 +73,25 @@ public class FollowUpService {
     public List<CajaDtos.FollowUpItem> overdue(SaludAccess.Actor actor, int limite) {
         LocalDate hoy = PatientRules.today();
         boolean clinico = actor.can(CLINICAL, VER) && !actor.service();
-        return rows.pending(tenant.getCompanyId(), hoy.minusDays(1), 0L, limite).stream()
-                .map(r -> item(r, hoy, clinico)).toList();
+        return items(rows.pending(tenant.getCompanyId(), hoy.minusDays(1), 0L, limite), hoy, clinico);
+    }
+
+    private List<CajaDtos.FollowUpItem> items(List<FollowUpRow> controles, LocalDate hoy, boolean clinico) {
+        Map<Long, List<FollowUpAnswer>> dichas = byFollowUp(answers, controles.stream().map(FollowUpRow::getId).toList());
+        return controles.stream().map(r -> item(r, dichas.getOrDefault(r.getId(), List.of()), hoy, clinico)).toList();
+    }
+
+    /** Las respuestas de cada control, de la primera a la última. */
+    static Map<Long, List<FollowUpAnswer>> byFollowUp(FollowUpAnswerRepository answers, List<Long> ids) {
+        return ids.isEmpty() ? Map.of()
+                : answers.findByFollowUpIdInOrderById(ids).stream().collect(Collectors.groupingBy(FollowUpAnswer::getFollowUpId));
     }
 
     /**
      * Lo que contestó el paciente. Lo manda el asistente (botones del
      * recordatorio) o recepción si el paciente lo dijo por teléfono. El
      * asistente debe mandar el teléfono del chat: tiene que ser el del paciente.
+     * Se agrega a lo que ya había contado: ninguna respuesta borra otra.
      */
     @Transactional
     public CajaDtos.FeedbackResult feedback(SaludAccess.Actor actor, Long id, CajaDtos.FeedbackRequest req) {
@@ -84,26 +106,43 @@ public class FollowUpService {
         }
         String feeling = CajaRules.feeling(req.feeling());
         FollowUp f = followUps.findById(id).orElseThrow();
-        f.setFeeling(feeling);
-        f.setFeelingAt(Instant.now());
         String nota = req.note() == null || req.note().isBlank() ? null : req.note().trim();
-        f.setFeelingNote(nota == null ? null : nota.length() > 500 ? nota.substring(0, 500) : nota);
+        if (nota != null && nota.length() > 500) nota = nota.substring(0, 500);
+        Instant ahora = Instant.now();
+        f.setFeeling(feeling);
+        f.setFeelingAt(ahora);
+        f.setFeelingNote(nota);
         followUps.update(f);
+        FollowUpAnswer a = new FollowUpAnswer();
+        a.setCompanyId(f.getCompanyId());
+        a.setFollowUpId(f.getId());
+        a.setSource(actor.service() ? TINO : RECEPCION);
+        a.setFeeling(feeling);
+        a.setNote(nota);
+        a.setCreatedBy(actor.service() ? null : actor.userId());
+        a.setCreatedAt(ahora);
+        answers.save(a);
         return new CajaDtos.FeedbackResult(f.getId(), f.getPatientId(), r.getPatientName(), r.getProfessionalId(), r.getProfessionalName(),
                 r.getTypeId(), r.getTypeName(), r.getDueOn(), f.getStatus(), feeling);
     }
 
-    static CajaDtos.FollowUpItem item(FollowUpRow r, LocalDate hoy, boolean clinico) {
+    static List<ClinicalDtos.FollowUpAnswerView> views(List<FollowUpAnswer> dichas) {
+        return dichas.stream().map(a -> new ClinicalDtos.FollowUpAnswerView(a.getSource(), a.getFeeling(), a.getNote(), a.getCreatedAt())).toList();
+    }
+
+    static CajaDtos.FollowUpItem item(FollowUpRow r, List<FollowUpAnswer> dichas, LocalDate hoy, boolean clinico) {
         return new CajaDtos.FollowUpItem(r.getId(), r.getPatientId(), r.getPatientName(), r.getPatientPhone(),
                 r.getRecordNumber(), r.getProfessionalId(), r.getProfessionalName(), r.getTypeId(), r.getTypeName(),
                 r.getDueOn(), ChronoUnit.DAYS.between(hoy, r.getDueOn()), r.getReminderStatus(), r.getReminderSentAt(),
                 r.getFeeling() != null,
+                dichas.stream().anyMatch(a -> TINO.equals(a.getSource())),
                 r.getCaseId(),
                 clinico ? r.getCaseTitle() : null,
                 clinico ? r.getNotes() : null,
                 clinico ? r.getFeeling() : null,
                 clinico ? r.getFeelingAt() : null,
-                clinico ? r.getFeelingNote() : null);
+                clinico ? r.getFeelingNote() : null,
+                clinico ? views(dichas) : null);
     }
 
     /** Mismo número si coinciden los últimos 8 dígitos (con o sin 502, guiones o espacios). */

@@ -381,6 +381,8 @@ public class QuoteService {
             paymentPlans.validateReadyToSend(id, companyId);
         }
         quote.setStatus(req.status());
+        if (!"convertida".equalsIgnoreCase(req.status())) quote.setConvertedAt(null);
+        else if (quote.getConvertedAt() == null) quote.setConvertedAt(Instant.now());
         // Cada envío es una versión: la decisión del cliente se ata a la que vio.
         if (pasaAEnviada) quote.setSentVersion(quote.getSentVersion() + 1);
         Quote saved = quotes.update(quote);
@@ -938,7 +940,7 @@ public class QuoteService {
                 q.getOrigin(), q.getChannel(), q.getConversationRef(),
                 q.getTakenBy(), q.getTakenAt(),
                 q.getSentVersion(), q.getClientReasonCode(), q.getClientReasonNote(),
-                q.getPriceDisplay(), q.getDeliveryAddress());
+                q.getPriceDisplay(), q.getDeliveryAddress(), q.getConvertedAt());
     }
 
     /** Estados en los que el documento todavía se arma y se puede editar. */

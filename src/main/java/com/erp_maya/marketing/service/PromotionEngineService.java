@@ -104,9 +104,10 @@ public class PromotionEngineService {
                 case "pct_desc"   -> pctDesc(p, items, deCategoria);
                 case "nxm"        -> nxm(p, items, deCategoria);
                 case "precio_esp" -> specialPrice(p, items);
-                case "monto_fijo" -> spread(p.getValue(), items, i -> true);
+                case "monto_fijo" -> spread(p.getValue(), items, i -> alcanza(p, i, deCategoria));
+                // El mínimo es del ticket entero; lo que se rebaja, solo de lo que alcanza.
                 case "min_compra" -> subtotal.compareTo(nz(p.getMinCompra())) >= 0
-                        ? spread(p.getValue(), items, i -> true) : Map.of();
+                        ? spread(p.getValue(), items, i -> alcanza(p, i, deCategoria)) : Map.of();
                 case "combo"      -> combo(p, items);
                 default           -> Map.of();
             };
@@ -152,7 +153,7 @@ public class PromotionEngineService {
                 .filter(p -> "active".equals(p.getStatus()))
                 .filter(p -> p.getDateStart() == null || !today.isBefore(p.getDateStart()))
                 .filter(p -> p.getDateEnd() == null || !today.isAfter(p.getDateEnd()))
-                .filter(p -> matchesDay(p.getDays(), today.getDayOfWeek().getValue() % 7))
+                .filter(p -> matchesDay(p.getDays(), today.getDayOfWeek().getValue() - 1))
                 .filter(p -> matchesBranch(p.getBranches(), branchId, sucursales));
     }
 
@@ -168,7 +169,7 @@ public class PromotionEngineService {
         return ids.isEmpty() || ids.contains(branchId);
     }
 
-    /** `days` es "0,6" (0 = domingo), como lo guarda el módulo de Promociones. */
+    /** `days` es "5,6" (0 = lunes, 6 = domingo), como lo guarda el módulo de Promociones. */
     private static boolean matchesDay(String days, int dow) {
         if (days == null || days.isBlank()) return true;
         for (String d : days.split(",")) {
@@ -193,37 +194,53 @@ public class PromotionEngineService {
         BigDecimal pct = nz(p.getValue());
         Map<Long, BigDecimal> out = new LinkedHashMap<>();
         for (CartItem i : items) {
-            if (!deCategoria.isEmpty() && !esDe(i, deCategoria)) continue;
+            if (!alcanza(p, i, deCategoria)) continue;
             BigDecimal base = i.unitPrice().multiply(i.quantity());
             out.put(i.productId(), base.multiply(pct).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP));
         }
         return out;
     }
 
+    /** Si la promoción le toca a este renglón: al producto elegido; si no hay, a su categoría; y si tampoco, a todo. */
+    private static boolean alcanza(Promotion p, CartItem i, Set<String> deCategoria) {
+        if (conTexto(p.getProduct())) return p.getProduct().trim().equalsIgnoreCase(nombre(i));
+        return deCategoria.isEmpty() || esDe(i, deCategoria);
+    }
+
+    private static boolean conTexto(String s) { return s != null && !s.isBlank(); }
+
+    private static String nombre(CartItem i) { return i.name() == null ? "" : i.name().trim(); }
+
     private static boolean esDe(CartItem i, Set<String> categorias) {
         return i.category() != null && categorias.contains(i.category().trim().toLowerCase());
     }
 
-    /** Por cada N unidades, M salen gratis. */
+    /**
+     * Lleva N y paga M: en un 3x2, de cada tres se regala una. Sin producto ni
+     * categoría no se aplica a nada; un 2x1 de toda la tienda no se pone sin querer.
+     */
     private static Map<Long, BigDecimal> nxm(Promotion p, List<CartItem> items, Set<String> deCategoria) {
-        if (p.getNxmN() == null || p.getNxmN() <= 0 || p.getNxmM() == null) return Map.of();
+        if (!nxmValido(p) || !conTexto(p.getProduct()) && deCategoria.isEmpty()) return Map.of();
         Map<Long, BigDecimal> out = new LinkedHashMap<>();
         for (CartItem i : items) {
-            boolean byName = p.getProduct() != null && p.getProduct().equalsIgnoreCase(i.name());
-            boolean byCat  = (p.getProduct() == null || p.getProduct().isBlank())
-                    && esDe(i, deCategoria);
-            if (!byName && !byCat) continue;
+            if (!alcanza(p, i, deCategoria)) continue;
             int qty = i.quantity().intValue();
-            int free = (qty / p.getNxmN()) * p.getNxmM();
+            int free = (qty / p.getNxmN()) * (p.getNxmN() - p.getNxmM());
             if (free > 0) out.put(i.productId(), i.unitPrice().multiply(BigDecimal.valueOf(free)));
         }
         return out;
     }
 
+    /** Se paga al menos una y menos de las que se llevan. */
+    static boolean nxmValido(Promotion p) {
+        return p.getNxmN() != null && p.getNxmM() != null && p.getNxmM() >= 1 && p.getNxmM() < p.getNxmN();
+    }
+
     private static Map<Long, BigDecimal> specialPrice(Promotion p, List<CartItem> items) {
+        if (!conTexto(p.getProduct())) return Map.of();
         Map<Long, BigDecimal> out = new LinkedHashMap<>();
         for (CartItem i : items) {
-            if (p.getProduct() == null || !p.getProduct().equalsIgnoreCase(i.name())) continue;
+            if (!alcanza(p, i, Set.of())) continue;
             BigDecimal diff = i.unitPrice().subtract(nz(p.getValue()));
             if (diff.signum() > 0) out.put(i.productId(), diff.multiply(i.quantity()));
         }
@@ -231,18 +248,35 @@ public class PromotionEngineService {
     }
 
     private static Map<Long, BigDecimal> combo(Promotion p, List<CartItem> items) {
-        if (p.getProduct() == null || p.getProduct().isBlank()) return Map.of();
-        List<String> names = Arrays.stream(p.getProduct().split(",")).map(String::trim).toList();
-        boolean all = names.stream().allMatch(n ->
-                items.stream().anyMatch(i -> n.equalsIgnoreCase(i.name())));
-        if (!all) return Map.of();
-        List<CartItem> inCombo = items.stream()
-                .filter(i -> names.stream().anyMatch(n -> n.equalsIgnoreCase(i.name()))).toList();
+        List<CartItem> inCombo = conTexto(p.getProduct()) ? delCombo(p.getProduct(), items) : List.of();
+        if (inCombo.isEmpty()) return Map.of();
         BigDecimal base = inCombo.stream()
                 .map(i -> i.unitPrice().multiply(i.quantity()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal total = base.multiply(nz(p.getValue())).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
         return spread(total, inCombo, i -> true);
+    }
+
+    /**
+     * Los renglones que forman el combo «A, B», o ninguno si falta alguno. Se
+     * buscan los nombres del carrito en vez de partir por comas, porque hay
+     * productos que las llevan en el nombre.
+     */
+    private static List<CartItem> delCombo(String productos, List<CartItem> items) {
+        List<String> nombres = items.stream().map(i -> nombre(i).toLowerCase()).filter(n -> !n.isEmpty())
+                .sorted(Comparator.comparingInt(String::length).reversed()).toList();
+        Set<String> estan = new HashSet<>();
+        String resto = productos.trim().toLowerCase();
+        while (!resto.isEmpty()) {
+            String r = resto;
+            Optional<String> n = nombres.stream().filter(x -> r.startsWith(x)
+                    && (r.length() == x.length() || r.substring(x.length()).stripLeading().startsWith(","))).findFirst();
+            if (n.isEmpty()) return List.of();
+            estan.add(n.get());
+            resto = r.substring(n.get().length()).stripLeading();
+            if (resto.startsWith(",")) resto = resto.substring(1).stripLeading();
+        }
+        return items.stream().filter(i -> estan.contains(nombre(i).toLowerCase())).toList();
     }
 
     /**
@@ -281,9 +315,10 @@ public class PromotionEngineService {
     private static String label(Promotion p) {
         return switch (String.valueOf(p.getPromoType())) {
             case "pct_desc"   -> nz(p.getValue()).stripTrailingZeros().toPlainString() + "% desc"
-                    + (p.getCategory() != null && !p.getCategory().isBlank() ? " en " + p.getCategory() : "");
-            case "nxm"        -> p.getNxmN() + "×" + (p.getNxmN() - p.getNxmM()) + ": "
-                    + (p.getProduct() != null ? p.getProduct() : p.getCategory());
+                    + (conTexto(p.getProduct()) ? " en " + p.getProduct()
+                       : conTexto(p.getCategory()) ? " en " + p.getCategory() : "");
+            case "nxm"        -> p.getNxmN() + "×" + p.getNxmM() + ": "
+                    + (conTexto(p.getProduct()) ? p.getProduct() : p.getCategory());
             case "precio_esp" -> "Precio especial: " + p.getProduct();
             case "monto_fijo" -> "Descuento fijo Q" + nz(p.getValue()).stripTrailingZeros().toPlainString();
             case "min_compra" -> "Desc. mínimo de compra";

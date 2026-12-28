@@ -163,8 +163,10 @@
     <include file="changes/131_user_tours_operacion.sql" relativeToChangelogFile="true"/>
     <include file="changes/132_user_tours_inventario.sql" relativeToChangelogFile="true"/>
     <include file="changes/133_user_tours_analisis.sql" relativeToChangelogFile="true"/>
+    <include file="changes/134_quote_converted_at.sql" relativeToChangelogFile="true"/>
     <include file="changes/135_user_tours_crm.sql" relativeToChangelogFile="true"/>
     <include file="changes/136_user_tours_salud.sql" relativeToChangelogFile="true"/>
+    <include file="changes/137_salud_follow_up_answers.sql" relativeToChangelogFile="true"/>
     <include file="changes/138_user_tours_contabilidad.sql" relativeToChangelogFile="true"/>
     <include file="changes/141_user_tours_administracion.sql" relativeToChangelogFile="true"/>
 

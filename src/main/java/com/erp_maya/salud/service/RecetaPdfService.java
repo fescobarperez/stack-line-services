@@ -3,6 +3,7 @@ package com.erp_maya.salud.service;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.company.domain.Company;
 import com.erp_maya.company.repository.CompanyRepository;
+import com.erp_maya.company.service.CompanyNames;
 import com.erp_maya.mail.service.QuotePdfService;
 import com.erp_maya.salud.domain.Professional;
 import com.erp_maya.salud.dto.ClinicalDtos;
@@ -55,7 +56,7 @@ public class RecetaPdfService {
         Long companyId = tenant.getCompanyId();
         Company c = companies.findById(companyId).orElse(null);
         Clinica clinica = new Clinica(
-                c != null && c.getName() != null ? c.getName() : "",
+                CompanyNames.trade(k -> ajuste(companyId, k), c),
                 ajuste(companyId, "company.address"),
                 ajuste(companyId, "company.phone"),
                 ajuste(companyId, "company.email"),

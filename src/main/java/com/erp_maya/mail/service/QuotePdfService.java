@@ -3,6 +3,7 @@ package com.erp_maya.mail.service;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.company.domain.Company;
 import com.erp_maya.company.repository.CompanyRepository;
+import com.erp_maya.company.service.CompanyNames;
 import com.erp_maya.quote.domain.Quote;
 import com.erp_maya.quote.domain.QuoteItem;
 import com.erp_maya.quote.dto.QuoteChargeDtos;
@@ -151,7 +152,7 @@ public class QuotePdfService {
 
     private Empresa empresa(Long companyId) {
         Company c = companies.findById(companyId).orElse(null);
-        String nombre = c != null && c.getName() != null ? c.getName() : "";
+        String nombre = nombre(companyId, c);
         String nitTabla = c != null && c.getNit() != null ? c.getNit() : "";
         return new Empresa(
                 nombre,
@@ -167,6 +168,11 @@ public class QuotePdfService {
                         ? new Firma(ajuste(companyId, "quotes.signature.name", nombre),
                                     ajuste(companyId, "quotes.signature.label", "Firma del fabricante"))
                         : null);
+    }
+
+    /** El nombre con que la conoce el cliente; el correo de la cotización usa el mismo. */
+    String nombre(Long companyId, Company c) {
+        return CompanyNames.trade(k -> ajuste(companyId, k, ""), c);
     }
 
     private String ajuste(Long companyId, String clave, String porDefecto) {

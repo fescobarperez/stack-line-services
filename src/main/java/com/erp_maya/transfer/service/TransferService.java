@@ -7,6 +7,7 @@ import com.erp_maya.common.TenantContext;
 import com.erp_maya.company.domain.Branch;
 import com.erp_maya.company.repository.BranchRepository;
 import com.erp_maya.inventory.service.StockService;
+import com.erp_maya.sequence.service.DocumentSequenceService;
 import com.erp_maya.transfer.domain.Transfer;
 import com.erp_maya.transfer.domain.TransferItem;
 import com.erp_maya.transfer.dto.TransferDtos;
@@ -16,7 +17,6 @@ import io.micronaut.data.model.Pageable;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
-import java.time.Instant;
 import java.util.List;
 
 @Singleton
@@ -26,14 +26,17 @@ public class TransferService {
     private final ProductRepository products;
     private final BranchRepository branches;
     private final StockService stockService;
+    private final DocumentSequenceService sequences;
     private final TenantContext tenant;
 
     public TransferService(TransferRepository transfers, ProductRepository products,
-                           BranchRepository branches, StockService stockService, TenantContext tenant) {
+                           BranchRepository branches, StockService stockService,
+                           DocumentSequenceService sequences, TenantContext tenant) {
         this.transfers = transfers;
         this.products = products;
         this.branches = branches;
         this.stockService = stockService;
+        this.sequences = sequences;
         this.tenant = tenant;
     }
 
@@ -64,7 +67,8 @@ public class TransferService {
         tr.setTransferDate(req.transferDate());
         tr.setStatus("draft");
         tr.setDocNumber(req.docNumber() != null && !req.docNumber().isBlank()
-                ? req.docNumber() : "TR-" + Instant.now().toEpochMilli());
+                ? req.docNumber() : sequences.next(DocumentSequenceService.Numbered.TRANSFER,
+                        n -> transfers.existsByCompanyIdAndDocNumber(companyId, n)));
         for (TransferDtos.ItemRequest ir : req.items()) {
             Product product = products.findByIdAndCompanyId(ir.productId(), companyId)
                     .orElseThrow(() -> new ResourceNotFoundException("Producto " + ir.productId() + " no encontrado"));

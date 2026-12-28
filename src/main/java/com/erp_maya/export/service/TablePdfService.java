@@ -3,6 +3,7 @@ package com.erp_maya.export.service;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.company.domain.Company;
 import com.erp_maya.company.repository.CompanyRepository;
+import com.erp_maya.company.service.CompanyNames;
 import com.erp_maya.export.dto.ExportDtos;
 import com.erp_maya.mail.service.QuotePdfService;
 import com.erp_maya.settings.repository.CompanySettingRepository;
@@ -150,7 +151,7 @@ public class TablePdfService {
         Company c = companies.findById(companyId).orElse(null);
         String nit = ajuste(companyId, "company.nit");
         return new Empresa(
-                c != null && c.getName() != null ? c.getName() : "",
+                CompanyNames.legal(k -> ajuste(companyId, k), c),
                 nit.isBlank() && c != null && c.getNit() != null ? c.getNit() : nit,
                 ajuste(companyId, "company.address"),
                 ajuste(companyId, "company.phone"),

@@ -1056,7 +1056,7 @@ public class StockService {
         StockLot l = m.getLot();
         StockLocation loc = m.getLocation();
         return new StockDtos.Movement(m.getId(),
-                p != null ? p.getId() : null, p != null ? p.getName() : null,
+                p != null ? p.getId() : null, p != null ? p.getSku() : null, p != null ? p.getName() : null,
                 b != null ? b.getId() : null, b != null ? b.getName() : null,
                 m.getMovementType(), m.getQuantity(), m.getRefType(), m.getRefId(),
                 u != null ? u.getId() : null, m.getCreatedAt(),
