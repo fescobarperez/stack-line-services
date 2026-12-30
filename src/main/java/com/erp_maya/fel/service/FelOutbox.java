@@ -154,6 +154,7 @@ public class FelOutbox {
         d.setLastError(null);
         soltar(d);
         documents.update(d);
+        sales.certificada(d.getSale().getId(), c.serie() + "-" + c.numero());
         enLaNota(d, "autorizada");
     }
 
@@ -240,7 +241,7 @@ public class FelOutbox {
     private Dte armar(FelDocument d) {
         Sale s = d.getSale();
         List<DteRules.Linea> lineas = s.getItems().stream().sorted(Comparator.comparing(SaleItem::getId))
-                .map(i -> new DteRules.Linea(esServicio(i), i.getProduct() == null ? i.getConcept() : i.getProduct().getName(),
+                .map(i -> new DteRules.Linea(esServicio(i), i.description(),
                         i.getQuantity(), i.unitLabel(), i.getUnitPrice(), i.getDiscount(), i.getLineTotal()))
                 .toList();
         Instant limite = Instant.now().minus(DIAS_PARA_EMITIR, ChronoUnit.DAYS).plus(1, ChronoUnit.HOURS);

@@ -51,13 +51,13 @@ public class PlatformFelController {
     @Post("/fel/certifiers")
     public HttpResponse<CertifierView> create(@Body CertifierIn in, Authentication auth) {
         PlatformAccess.require(auth, PlatformOperator.OWNER);
-        return HttpResponse.created(service.create(in, operador(auth)));
+        return HttpResponse.created(service.create(in, PlatformAccess.operatorName(auth)));
     }
 
     @Patch("/fel/certifiers/{id}")
     public CertifierView update(@PathVariable Long id, @Body CertifierIn in, Authentication auth) {
         PlatformAccess.require(auth, PlatformOperator.OWNER);
-        return service.update(id, in, operador(auth));
+        return service.update(id, in, PlatformAccess.operatorName(auth));
     }
 
     @Get("/fel/companies")
@@ -73,7 +73,7 @@ public class PlatformFelController {
     @Put("/companies/{id}/fel")
     public CompanyFelView save(@PathVariable Long id, @Body CompanyFelIn in, Authentication auth) {
         PlatformAccess.require(auth, PlatformOperator.OWNER);
-        return service.save(id, in, operador(auth));
+        return service.save(id, in, PlatformAccess.operatorName(auth));
     }
 
     /**
@@ -84,10 +84,5 @@ public class PlatformFelController {
     public FelSettingsDtos.TestResult test(@PathVariable Long id, Authentication auth) {
         PlatformAccess.require(auth, PlatformOperator.OWNER, PlatformOperator.SUPPORT);
         return consulta.probar(service.get(id).companyId());
-    }
-
-    private static String operador(Authentication auth) {
-        Object name = auth.getAttributes().get("name");
-        return name == null ? "Operador" : name.toString();
     }
 }

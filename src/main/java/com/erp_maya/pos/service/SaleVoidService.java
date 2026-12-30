@@ -114,10 +114,11 @@ public class SaleVoidService {
         Sale s = sales.findByIdAndCompanyId(saleId, companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Venta " + saleId + " no encontrada"));
         String doc = s.getDocNumber() != null ? s.getDocNumber() : "#" + s.getId();
+        String visible = s.visibleNumber() != null ? s.visibleNumber() : doc;
         String razon = motivo == null ? "" : motivo.trim();
 
         if ("cancelled".equalsIgnoreCase(s.getStatus())) {
-            throw new IllegalStateException("El documento " + doc + " ya está anulado.");
+            throw new IllegalStateException("El documento " + visible + " ya está anulado.");
         }
         if (razon.length() < 5) {
             throw new IllegalStateException("Escribe el motivo de la anulación (al menos 5 caracteres).");
@@ -125,15 +126,15 @@ public class SaleVoidService {
         Integer plazo = plazoHoras(companyId);
         if (plazo != null && s.getSaleDate() != null
                 && Instant.now().isAfter(s.getSaleDate().plus(plazo, ChronoUnit.HOURS))) {
-            throw new IllegalStateException("La venta " + doc + " tiene más de " + plazo
+            throw new IllegalStateException("La venta " + visible + " tiene más de " + plazo
                     + " horas: venció el plazo de anulación configurado (Configuración → FEL).");
         }
         if (payments.existsBySaleIdAndCompanyId(s.getId(), companyId)) {
-            throw new IllegalStateException("La venta " + doc + " tiene cobros registrados; "
+            throw new IllegalStateException("La venta " + visible + " tiene cobros registrados; "
                     + "no se puede anular mientras tenga abonos aplicados.");
         }
         if (sales.existsByCompanyIdAndRelatedSaleIdAndStatusNot(companyId, s.getId(), "cancelled")) {
-            throw new IllegalStateException("La venta " + doc + " tiene notas de crédito o débito vigentes; anúlalas primero.");
+            throw new IllegalStateException("La venta " + visible + " tiene notas de crédito o débito vigentes; anúlalas primero.");
         }
 
         User user = userId == null ? null : users.findByIdAndCompanyId(userId, companyId).orElse(null);

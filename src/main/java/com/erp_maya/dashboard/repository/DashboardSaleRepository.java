@@ -26,10 +26,10 @@ public interface DashboardSaleRepository extends JpaRepository<Sale, Long> {
     List<Object[]> branchSalesSince(Long companyId, Instant from);
 
     /**
-     * [ docNumber, saleDate, branchName, paymentMethod, total, estado de su último DTE ] de las
+     * [ el número que conoce el cliente, saleDate, branchName, paymentMethod, total, estado de su último DTE ] de las
      * ventas más recientes. El estado es null si la venta no tiene DTE.
      */
-    @Query("SELECT s.docNumber, s.saleDate, s.branch.name, s.paymentMethod, s.signedTotal, "
+    @Query("SELECT COALESCE(s.fiscalNumber, s.docNumber), s.saleDate, s.branch.name, s.paymentMethod, s.signedTotal, "
          + "(SELECT f.status FROM FelDocument f WHERE f.id = (SELECT MAX(g.id) FROM FelDocument g WHERE g.sale.id = s.id)) "
          + "FROM Sale s WHERE s.companyId = :companyId AND s.status <> 'cancelled' ORDER BY s.saleDate DESC")
     List<Object[]> recentTickets(Long companyId, Pageable pageable);
@@ -43,11 +43,11 @@ public interface DashboardSaleRepository extends JpaRepository<Sale, Long> {
     List<Object[]> paymentBreakdownSince(Long companyId, Instant from);
 
     /**
-     * [ id, docNumber, docType, saleDate, nit, cliente, subtotal, tax, signedTotal,
+     * [ id, el número que conoce el cliente, docType, saleDate, nit, cliente, subtotal, tax, signedTotal,
      *   paymentMethod, status ] de cada venta del período, la mas reciente primero.
      * LEFT JOIN porque el consumidor final no lleva cliente asociado.
      */
-    @Query("SELECT s.id, s.docNumber, s.docType, s.saleDate, c.nit, c.name, s.subtotal, s.tax, "
+    @Query("SELECT s.id, COALESCE(s.fiscalNumber, s.docNumber), s.docType, s.saleDate, c.nit, c.name, s.subtotal, s.tax, "
          + "s.signedTotal, s.paymentMethod, s.status FROM Sale s LEFT JOIN s.client c "
          + "WHERE s.companyId = :companyId AND s.status <> 'cancelled' AND s.saleDate >= :from ORDER BY s.saleDate DESC")
     List<Object[]> salesDetailSince(Long companyId, Instant from);

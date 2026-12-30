@@ -11,6 +11,7 @@ import com.erp_maya.fel.service.FelService;
 import com.erp_maya.inventory.domain.StockMovement;
 import com.erp_maya.inventory.service.InventoryPostingService;
 import com.erp_maya.inventory.service.StockService;
+import com.erp_maya.invoice.service.InvoiceLooks;
 import com.erp_maya.loyalty.service.SaleLoyaltyService;
 import com.erp_maya.marketing.repository.PromotionUsageRepository;
 import com.erp_maya.bank.service.SaleBankService;
@@ -58,6 +59,10 @@ class CreditNoteFlowTest {
     private static final long CAJERO = 15L;
     /** Ninguna de estas ventas es de un miembro: los puntos se prueban en SaleLoyaltyServiceTest. */
     private static final SaleLoyaltyService SIN_PUNTOS = new SaleLoyaltyService(null, null, null, null, null);
+    /** Con qué diseño sale cada nota se prueba en DisenoDeCadaFacturaDbTest. */
+    private static final InvoiceLooks SIN_DISENO = new InvoiceLooks(null, null, null, null, null, null, null) {
+        @Override public Long paraEmitir(Sale documento) { return null; }
+    };
 
     private record Partida(PostingCase caso, Map<String, BigDecimal> montos) {}
 
@@ -390,7 +395,7 @@ class CreditNoteFlowTest {
                 new InventoryPostingService(contabilidad),
                 new DocumentSequenceService(null, null, null) {
                     @Override public String next(String tipo, String serie) { return String.format("NCR-%06d", notas.size() + 1); }
-                }, contabilidad, certificador, SIN_PUNTOS, bancos, anticipos, salud, EMPRESA_ACTUAL);
+                }, contabilidad, certificador, SIN_PUNTOS, bancos, anticipos, salud, SIN_DISENO, EMPRESA_ACTUAL);
     }
 
     private SaleVoidService anulador() {

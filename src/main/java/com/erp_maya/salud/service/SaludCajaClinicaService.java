@@ -8,6 +8,7 @@ import com.erp_maya.inventory.service.StockService;
 import com.erp_maya.partner.domain.Client;
 import com.erp_maya.partner.repository.ClientRepository;
 import com.erp_maya.pos.domain.CashRegister;
+import com.erp_maya.pos.domain.SaleOrigin;
 import com.erp_maya.pos.dto.SaleDtos;
 import com.erp_maya.pos.repository.CashRegisterRepository;
 import com.erp_maya.pos.service.SaleService;
@@ -330,7 +331,7 @@ public class SaludCajaClinicaService {
             boolean dividido = req.payments() != null && !req.payments().isEmpty();
             venta = saleService.createInterna(new SaleDtos.Request(null, "FACT", null, null, null, factura.clientId(), null,
                     actor.userId(), caja.getId(), dividido ? null : CajaRules.pago(req.paymentMethod()), "paid", false,
-                    null, null, null, renglones, dividido ? req.payments() : null, null, null, null));
+                    null, null, null, renglones, dividido ? req.payments() : null, null, null, null), SaleOrigin.SALUD);
             pago = venta.paymentMethod();
         }
 

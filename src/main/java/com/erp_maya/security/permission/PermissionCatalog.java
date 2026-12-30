@@ -252,6 +252,7 @@ public final class PermissionCatalog {
             recurso("/api/company", "config").lecturaLibre(),
             recurso("/api/company/fel-settings", "config").leen("billing"),
             recurso("/api/company/mail-settings", "config"),
+            recurso("/api/company/invoice-designs", "config"),
             ruta("POST", "/api/company/*/test", "config|editar"),
             recurso("/api/settings", "config").lecturaLibre().editan("loyalty", "fixedassets"),
             recurso("/api/uploads", "config").crean("config|editar"),

@@ -17,6 +17,7 @@ import com.erp_maya.catalog.repository.ProductRepository;
 import com.erp_maya.project.domain.ProjectMaterial;
 import com.erp_maya.project.repository.ProjectMaterialRepositories.Materials;
 import com.erp_maya.settings.repository.CompanySettingRepository;
+import com.erp_maya.upload.LogoDownloader;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 import jakarta.inject.Singleton;
 import org.slf4j.Logger;
@@ -28,10 +29,6 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.time.Duration;
@@ -93,17 +90,15 @@ public class QuotePdfService {
     private final ProductRepository productos;
     private final QuoteConditionService condicionesEmpresa;
     private final QuotePlanService planes;
-    private final HttpClient http = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(4))
-            .followRedirects(HttpClient.Redirect.NORMAL)
-            .build();
+    private final LogoDownloader descargas;
     /** El logo se baja una vez y se reutiliza: el correo y WhatsApp lo piden seguido. */
     private final Map<String, LogoEnCache> logos = new ConcurrentHashMap<>();
 
     public QuotePdfService(CompanyRepository companies, CompanySettingRepository settings,
                            TenantContext tenant, QuoteRepository quotes, QuoteChargeService cargos,
                            Materials materiales, ProductRepository productos,
-                           QuoteConditionService condicionesEmpresa, QuotePlanService planes) {
+                           QuoteConditionService condicionesEmpresa, QuotePlanService planes, LogoDownloader descargas) {
+        this.descargas = descargas;
         this.planes = planes;
         this.condicionesEmpresa = condicionesEmpresa;
         this.materiales = materiales;
@@ -738,21 +733,7 @@ public class QuotePdfService {
     }
 
     private String descargarLogo(String url) {
-        try {
-            HttpResponse<byte[]> res = http.send(
-                    HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(6)).GET().build(),
-                    HttpResponse.BodyHandlers.ofByteArray());
-            if (res.statusCode() / 100 != 2) {
-                log.warn("logo {} respondió {}", url, res.statusCode());
-                return null;
-            }
-            byte[] bytes = res.body();
-            String tipo = res.headers().firstValue("Content-Type").orElse("image/png").split(";")[0].trim();
-            return incrustar(bytes, tipo, url);
-        } catch (Exception ex) {
-            log.warn("no se pudo bajar el logo {}: {}", url, ex.getMessage());
-            return null;
-        }
+        return descargas.bajar(url).map(a -> incrustar(a.bytes(), a.tipo(), url)).orElse(null);
     }
 
     /** La imagen escalada para caber en 48×48, como data URI; null si Java no la lee. */

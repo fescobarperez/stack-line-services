@@ -12,11 +12,14 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import org.hibernate.annotations.CreationTimestamp;
+import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
+import org.hibernate.type.SqlTypes;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 
 /**
  * Turno/arqueo de caja: la sesión apertura → ventas → cierre de UN cajero sobre
@@ -85,6 +88,11 @@ public class CashRegister {
 
     private BigDecimal difference;
 
+    /** Los billetes y monedas con que se cerró, si se contó por denominación. Suma {@code closingAmount}. */
+    @JdbcTypeCode(SqlTypes.JSON)
+    @Column(name = "cash_count", columnDefinition = "jsonb")
+    private List<CashCount> cashCount;
+
     private String status = "open";
 
     @CreationTimestamp
@@ -141,6 +149,9 @@ public class CashRegister {
 
     public BigDecimal getDifference() { return difference; }
     public void setDifference(BigDecimal difference) { this.difference = difference; }
+
+    public List<CashCount> getCashCount() { return cashCount; }
+    public void setCashCount(List<CashCount> cashCount) { this.cashCount = cashCount; }
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }

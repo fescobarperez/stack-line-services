@@ -6,6 +6,7 @@ import com.erp_maya.pos.domain.Sale;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.pos.domain.CashRegister;
+import com.erp_maya.pos.domain.SaleOrigin;
 import com.erp_maya.pos.dto.SaleDtos;
 import com.erp_maya.pos.repository.CashRegisterRepository;
 import com.erp_maya.pos.repository.SaleRepository;
@@ -388,7 +389,7 @@ public class SaludBillingService {
             for (Charge x : todos) invoices.anularCobro(x, motivo, actor.userId());
             if (grupo != null) invoices.anularGrupo(grupo, motivo, actor.userId());
             if (venta != null) {
-                aviso = "La factura " + venta.getDocNumber() + " sigue vigente"
+                aviso = "La factura " + venta.visibleNumber() + " sigue vigente"
                         + (todos.size() > 1 ? " (se anularon los cobros de sus " + todos.size() + " citas)" : "")
                         + ": anúlala en Facturación o hazle una nota de crédito.";
             }
@@ -439,7 +440,7 @@ public class SaludBillingService {
         String texto = concepto.length() > 200 ? concepto.substring(0, 200) : concepto;
         return saleService.createInterna(new SaleDtos.Request(null, "FACT", null, null, null, clientId, null, actor.userId(),
                 caja.getId(), pago, "paid", false, null, null, null,
-                List.of(new SaleDtos.ItemRequest(null, texto, BigDecimal.ONE, monto, null, null, null))));
+                List.of(new SaleDtos.ItemRequest(null, texto, BigDecimal.ONE, monto, null, null, null))), SaleOrigin.SALUD);
     }
 
     private SaludCredit movimiento(Long patientId, String kind, BigDecimal monto, @Nullable Long saleId,
@@ -489,12 +490,12 @@ public class SaludBillingService {
         return m;
     }
 
-    /** Número de documento de cada venta. */
+    /** Con qué número conoce el cliente cada venta. */
     private Map<Long, String> numeros(List<Long> saleIds) {
         Map<Long, String> m = new HashMap<>();
         for (Long id : saleIds) {
             if (id != null && !m.containsKey(id)) {
-                sales.findByIdAndCompanyId(id, tenant.getCompanyId()).ifPresent(s -> m.put(id, s.getDocNumber()));
+                sales.findByIdAndCompanyId(id, tenant.getCompanyId()).ifPresent(s -> m.put(id, s.visibleNumber()));
             }
         }
         return m;

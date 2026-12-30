@@ -26,7 +26,8 @@ public final class PlatformCompanyDtos {
     public record ListResponse(List<Summary> items, int total, Map<String, Integer> counts) {}
 
     @Serdeable
-    public record EstablishmentView(Long id, Integer satCode, String commercialName, @Nullable String address, @Nullable String phone) {}
+    public record EstablishmentView(Long id, Integer satCode, String commercialName, @Nullable String address, @Nullable String phone,
+                                    @Nullable String postalCode, @Nullable String municipality, @Nullable String department) {}
 
     @Serdeable
     public record BranchView(Long id, String name, @Nullable String address, @Nullable Long establishmentId, String status) {}
@@ -55,7 +56,9 @@ public final class PlatformCompanyDtos {
 
     @Serdeable
     public record EstablishmentIn(@Nullable Integer satCode, @Nullable String commercialName,
-                                  @Nullable String address, @Nullable String phone) {}
+                                  @Nullable String address, @Nullable String phone,
+                                  @Nullable String postalCode, @Nullable String municipality,
+                                  @Nullable String department) {}
 
     @Serdeable
     public record BranchIn(@Nullable String name, @Nullable String address) {}

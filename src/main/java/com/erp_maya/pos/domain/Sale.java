@@ -44,6 +44,14 @@ public class Sale {
     @Column(name = "doc_number", nullable = false)
     private String docNumber;
 
+    /**
+     * «17629DA1-798639410»: la serie y el número con que la certificó la SAT. Nulo mientras no conteste, y en
+     * lo simulado, que los tiene inventados. Lo escribe solo {@code SaleRepository.certificada}: llega
+     * mientras otros tienen la venta abierta, y al guardarla la borrarían.
+     */
+    @Column(name = "fiscal_number", insertable = false, updatable = false)
+    private String fiscalNumber;
+
     /** DTE de SAT: FACT, NCRE, NDEB… Ver el comentario de la columna en la 045. */
     @Column(name = "doc_type", nullable = false)
     private String docType = "FACT";
@@ -124,6 +132,14 @@ public class Sale {
     /** Proyecto contra el que se emitió la venta, si pertenece a uno. */
     @Column(name = "project_id")
     private Long projectId;
+
+    /** De dónde salió: ver {@link SaleOrigin}. Una nota lleva el del documento que modifica. */
+    @Column(name = "origin", nullable = false)
+    private String origin = SaleOrigin.POS;
+
+    /** Con qué salió impresa ({@link com.erp_maya.invoice.domain.CompanyInvoiceLook}). No cambia después de emitida. */
+    @Column(name = "invoice_look_id", updatable = false)
+    private Long invoiceLookId;
 
     /** La autorización que permitió el descuento libre o facturar el proyecto de más, si hizo falta. */
     @Column(name = "authorization_id")
@@ -243,6 +259,14 @@ public class Sale {
     public String getDocNumber() { return docNumber; }
     public void setDocNumber(String docNumber) { this.docNumber = docNumber; }
 
+    public String getFiscalNumber() { return fiscalNumber; }
+
+    /**
+     * Con qué número la conoce el cliente: el de su factura electrónica. El correlativo queda para lo que la
+     * nombra antes de certificarse: inventario, partidas y bancos.
+     */
+    public String visibleNumber() { return fiscalNumber != null ? fiscalNumber : docNumber; }
+
     public Client getClient() { return client; }
     public void setClient(Client client) { this.client = client; }
 
@@ -252,6 +276,11 @@ public class Sale {
     public User getUser() { return user; }
     public void setUser(User user) { this.user = user; }
 
+    public String getOrigin() { return origin; }
+    public void setOrigin(String origin) { this.origin = origin; }
+
+    public Long getInvoiceLookId() { return invoiceLookId; }
+    public void setInvoiceLookId(Long invoiceLookId) { this.invoiceLookId = invoiceLookId; }
     public Long getProjectId() { return projectId; }
     public void setProjectId(Long projectId) { this.projectId = projectId; }
 

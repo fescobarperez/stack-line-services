@@ -1,5 +1,7 @@
 package com.erp_maya.pos.dto;
 
+import com.erp_maya.pos.domain.CashCount;
+import io.micronaut.core.annotation.Nullable;
 import io.micronaut.serde.annotation.Serdeable;
 import jakarta.validation.constraints.NotNull;
 
@@ -14,8 +16,9 @@ public final class CashRegisterDtos {
     @Serdeable
     public record OpenRequest(@NotNull Long cashPointId, Long userId, BigDecimal openingAmount) {}
 
+    /** @param cashCount los billetes y monedas contados; vacío si solo se escribió el total */
     @Serdeable
-    public record CloseRequest(@NotNull BigDecimal closingAmount) {}
+    public record CloseRequest(@NotNull BigDecimal closingAmount, @Nullable List<CashCount> cashCount) {}
 
     @Serdeable
     public record Response(Long id, Long branchId, String branchName,
@@ -25,7 +28,9 @@ public final class CashRegisterDtos {
                            BigDecimal salesTotal, BigDecimal salesCash, BigDecimal salesCard, BigDecimal refunds,
                            BigDecimal difference, String status,
                            /** Vendido al crédito: un dato aparte, no está en salesTotal ni en el efectivo esperado. */
-                           BigDecimal salesCredit) {}
+                           BigDecimal salesCredit,
+                           /** Con qué billetes y monedas se cerró, si se contó así. */
+                           @Nullable List<CashCount> cashCount) {}
 
     /** Una venta del turno, lo justo para listarla en el detalle. */
     @Serdeable

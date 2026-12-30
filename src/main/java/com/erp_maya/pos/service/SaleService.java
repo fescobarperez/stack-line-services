@@ -23,6 +23,7 @@ import com.erp_maya.fel.service.FelService;
 import com.erp_maya.inventory.domain.StockMovement;
 import com.erp_maya.inventory.service.InventoryPostingService;
 import com.erp_maya.inventory.service.StockService;
+import com.erp_maya.invoice.service.InvoiceLooks;
 import com.erp_maya.loyalty.service.SaleLoyaltyService;
 import com.erp_maya.partner.repository.ClientRepository;
 import com.erp_maya.partner.service.ClientCreditPolicy;
@@ -30,6 +31,7 @@ import com.erp_maya.pos.domain.CashRegister;
 import com.erp_maya.pos.domain.Sale;
 import com.erp_maya.pos.domain.SalePayment;
 import com.erp_maya.pos.domain.SaleItem;
+import com.erp_maya.pos.domain.SaleOrigin;
 import com.erp_maya.pos.dto.SaleDtos;
 import com.erp_maya.marketing.domain.PromotionUsage;
 import com.erp_maya.marketing.repository.PromotionUsageRepository;
@@ -97,6 +99,7 @@ public class SaleService {
     private final SaleBankService banks;
     private final ClientAdvanceService advances;
     private final ProductSaleUnits saleUnits;
+    private final InvoiceLooks looks;
     private final TenantContext tenant;
 
     public SaleService(SaleRepository sales, ProductRepository products, BranchRepository branches,
@@ -107,7 +110,8 @@ public class SaleService {
                        ProjectService projectService, SaleDiscountPolicy discountPolicy, DocumentSequenceService sequences,
                        PostingService posting, ClientCreditPolicy creditPolicy, SaleLoyaltyService loyalty,
                        SaleBankService banks, ClientAdvanceService advances, ProductSaleUnits saleUnits,
-                       PosCreditService posCredit, SaleStockPolicy stockPolicy) {
+                       PosCreditService posCredit, SaleStockPolicy stockPolicy, InvoiceLooks looks) {
+        this.looks = looks;
         this.posCredit = posCredit;
         this.stockPolicy = stockPolicy;
         this.saleUnits = saleUnits;
@@ -154,19 +158,22 @@ public class SaleService {
      */
     @Transactional
     public SaleDtos.Response create(SaleDtos.Request req, @Nullable Long cajeroId) {
-        return registrar(req, cajeroId != null ? cajeroId : req.userId(), true);
+        return registrar(req, cajeroId != null ? cajeroId : req.userId(), true,
+                req.projectId() != null ? SaleOrigin.PROYECTOS : SaleOrigin.POS);
     }
 
     /**
      * Factura que arma otro módulo del ERP, que ya revisó su descuento con sus
      * propios permisos (Caja clínica). No se expone en la API.
+     *
+     * @param origen qué módulo la emite ({@link SaleOrigin})
      */
     @Transactional
-    public SaleDtos.Response createInterna(SaleDtos.Request req) {
-        return registrar(req, req.userId(), false);
+    public SaleDtos.Response createInterna(SaleDtos.Request req, String origen) {
+        return registrar(req, req.userId(), false, origen);
     }
 
-    private SaleDtos.Response registrar(SaleDtos.Request req, @Nullable Long cajeroId, boolean delMostrador) {
+    private SaleDtos.Response registrar(SaleDtos.Request req, @Nullable Long cajeroId, boolean delMostrador, String origen) {
         Long companyId = tenant.getCompanyId();
         User user = cajeroId == null ? null : users.findByIdAndCompanyId(cajeroId, companyId).orElse(null);
         // La sucursal es obligatoria en la base, pero quien factura un avance de
@@ -176,6 +183,7 @@ public class SaleService {
 
         Sale sale = new Sale();
         sale.setCompanyId(companyId);
+        sale.setOrigin(origen);
         sale.setBranch(branch);
         sale.setUser(user);
         sale.setSaleDate(Instant.now());
@@ -202,10 +210,11 @@ public class SaleService {
                     "Una " + docType + " debe referenciar el documento que modifica");
         }
         if (req.relatedSaleId() != null) {
-            sales.findByIdAndCompanyId(req.relatedSaleId(), companyId).orElseThrow(
+            Sale original = sales.findByIdAndCompanyId(req.relatedSaleId(), companyId).orElseThrow(
                     () -> new ResourceNotFoundException(
                             "Documento " + req.relatedSaleId() + " no encontrado"));
             sale.setRelatedSaleId(req.relatedSaleId());
+            sale.setOrigin(original.getOrigin());
         }
         sale.setDocType(docType);
         String series = req.series() != null && !req.series().isBlank() ? req.series() : "A";
@@ -292,6 +301,7 @@ public class SaleService {
                 item.setSaleUnitId(unidad == null ? null : unidad.getId());
                 item.setUnitName(unidad == null ? product.getUnit() : unidad.getName());
                 item.setUnitFactor(factor);
+                item.nameAs(product.getName(), product.getSku());
                 item.setStockQuantity(ProductSaleUnits.inStock(ir.quantity(), factor));
             }
             item.setUnitPrice(ir.unitPrice());
@@ -367,6 +377,7 @@ public class SaleService {
                 sale.addPayment(sp);
             }
         }
+        sale.setInvoiceLookId(looks.paraEmitir(sale));
         Sale saved = sales.save(sale);
 
         // Uso de promociones: hasta ahora esta tabla no se alimentaba de ventas
@@ -535,7 +546,7 @@ public class SaleService {
         return resta(s.getDocType());
     }
 
-    static boolean resta(@Nullable String docType) {
+    public static boolean resta(@Nullable String docType) {
         return docType != null && NEGATIVE_TYPES.contains(docType.toUpperCase(Locale.ROOT));
     }
 
@@ -543,7 +554,7 @@ public class SaleService {
     static SaleDtos.Response toResponse(Sale s) {
         var items = s.getItems().stream().map(i -> new SaleDtos.ItemResponse(
                 i.getId(), i.getProduct() != null ? i.getProduct().getId() : null,
-                i.getProduct() != null ? i.getProduct().getName() : i.getConcept(),
+                i.description(),
                 i.getQuantity(), i.getUnitPrice(), i.getDiscount(), i.getLineTotal(),
                 i.getSaleUnitId(), i.unitLabel(), i.getUnitFactor())).toList();
         return new SaleDtos.Response(s.getId(), s.getDocNumber(), s.getDocType(), s.getSeries(),
@@ -559,6 +570,6 @@ public class SaleService {
                 s.getStatus(), items, s.getVoidedAt(), s.getVoidReason(),
                 s.getPayments() == null ? List.of() : s.getPayments().stream()
                         .map(p -> new SaleDtos.PaymentResponse(p.getMethod(), p.getAmount(), p.getReference())).toList(),
-                s.getDueDate(), s.getLoyaltyPointsEarned(), s.getLoyaltyPointsRedeemed());
+                s.getDueDate(), s.getLoyaltyPointsEarned(), s.getLoyaltyPointsRedeemed(), s.getFiscalNumber());
     }
 }

@@ -118,7 +118,7 @@ public class PlatformCompanyService {
     @Transactional
     public Detail create(CreateRequest req, Actor actor) {
         CompanyIn c = req.company() == null ? new CompanyIn(null, null, null, null, null, null) : req.company();
-        EstablishmentIn e = req.establishment() == null ? new EstablishmentIn(null, null, null, null) : req.establishment();
+        EstablishmentIn e = req.establishment() == null ? new EstablishmentIn(null, null, null, null, null, null, null) : req.establishment();
         BranchIn b = req.branch() == null ? new BranchIn(null, null) : req.branch();
         AdminIn a = req.admin() == null ? new AdminIn(null, null) : req.admin();
 
@@ -168,10 +168,7 @@ public class PlatformCompanyService {
 
         Establishment est = new Establishment();
         est.setCompanyId(company.getId());
-        est.setSatCode(e.satCode());
-        est.setCommercialName(e.commercialName().trim());
-        est.setAddress(trimToNull(e.address()));
-        est.setPhone(trimToNull(e.phone()));
+        PlatformEstablishmentService.aplicar(est, e);
         est.setStatus("active");
         est = establishments.save(est);
 
@@ -294,7 +291,7 @@ public class PlatformCompanyService {
         List<User> gente = personas(c.getId());
         List<EstablishmentView> ests = establishments.findByCompanyId(c.getId()).stream()
                 .sorted(Comparator.comparing(Establishment::getSatCode))
-                .map(e -> new EstablishmentView(e.getId(), e.getSatCode(), e.getCommercialName(), e.getAddress(), e.getPhone()))
+                .map(PlatformEstablishmentService::vista)
                 .toList();
         List<BranchView> sucs = branches.findByCompanyId(c.getId()).stream()
                 .sorted(Comparator.comparing(Branch::getId))

@@ -16,11 +16,14 @@ import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Get;
 import io.micronaut.http.annotation.Post;
 import io.micronaut.http.annotation.Produces;
+import io.micronaut.http.annotation.QueryValue;
 import io.micronaut.scheduling.TaskExecutors;
 import io.micronaut.scheduling.annotation.ExecuteOn;
 import io.micronaut.security.authentication.Authentication;
 import io.micronaut.http.annotation.Status;
 import jakarta.validation.Valid;
+
+import java.math.BigDecimal;
 
 @Controller("/api/sales")
 public class SaleController {
@@ -62,10 +65,20 @@ public class SaleController {
         return service.get(id);
     }
 
-    /** El ticket con los datos reales de la venta (lo que pinta e imprime el POS). */
+    /** Solo los datos de la factura. Para verla o imprimirla está {@link #document}. */
     @Get("/{id}/ticket")
     public SaleDtos.Ticket ticket(Long id) {
         return tickets.ticket(id);
+    }
+
+    /**
+     * La factura dibujada, para verla e imprimirla.
+     *
+     * @param cash con cuánto pagó en efectivo, para que lleve el cambio; solo lo sabe la caja al cobrar
+     */
+    @Get("/{id}/document")
+    public SaleDtos.Document document(Long id, @Nullable @QueryValue BigDecimal cash) {
+        return tickets.documento(tickets.ticket(id), cash);
     }
 
     /** El ticket en PDF, para descargarlo. */

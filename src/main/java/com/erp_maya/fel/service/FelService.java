@@ -87,15 +87,15 @@ public class FelService {
         Sale sale = sales.findByIdAndCompanyId(req.saleId(), companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Venta " + req.saleId() + " no encontrada"));
         if ("cancelled".equalsIgnoreCase(sale.getStatus())) {
-            throw new IllegalStateException("La venta " + sale.getDocNumber() + " está anulada; no se certifica.");
+            throw new IllegalStateException("La venta " + sale.visibleNumber() + " está anulada; no se certifica.");
         }
         // Un mismo documento certificado dos veces son dos facturas ante la SAT.
         for (FelDocument d : documents.findBySaleIdAndCompanyIdOrderByIdDesc(sale.getId(), companyId)) {
             if (FelStatus.AUTORIZADO.equalsIgnoreCase(d.getStatus())) {
-                throw new IllegalStateException("La venta " + sale.getDocNumber() + " ya tiene un DTE certificado.");
+                throw new IllegalStateException("La venta " + sale.visibleNumber() + " ya tiene un DTE certificado.");
             }
             if (FelStatus.PENDIENTE.equals(d.getStatus()) || FelStatus.RECHAZADO.equals(d.getStatus())) {
-                throw new IllegalStateException("La venta " + sale.getDocNumber() + " ya tiene un DTE por certificar: reenvía ese.");
+                throw new IllegalStateException("La venta " + sale.visibleNumber() + " ya tiene un DTE por certificar: reenvía ese.");
             }
         }
 

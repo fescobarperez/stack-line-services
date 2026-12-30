@@ -109,7 +109,9 @@ public final class SaleDtos {
                            List<PaymentResponse> payments,
                            /** Vencimiento de una venta al crédito. */
                            @Nullable LocalDate dueDate,
-                           int loyaltyPointsEarned, int loyaltyPointsRedeemed) {}
+                           int loyaltyPointsEarned, int loyaltyPointsRedeemed,
+                           /** «Serie-número» de la SAT, que es como la conoce el cliente. Nulo si no está certificada. */
+                           @Nullable String fiscalNumber) {}
 
     /** Anular una venta: el motivo es obligatorio (auditoría y SAT). */
     @Serdeable
@@ -122,7 +124,9 @@ public final class SaleDtos {
     public record TicketLine(String description, BigDecimal quantity, String unit,
                              BigDecimal unitPrice, BigDecimal discount, BigDecimal total,
                              /** De dónde viene el descuento: none, promo, manual o anticipo (saldo a favor aplicado). */
-                             String discountSource) {}
+                             String discountSource,
+                             /** El del producto; nulo si el renglón es un servicio escrito a mano. */
+                             @Nullable String code) {}
 
     /** Una forma de pago de la venta, para el desglose del ticket (pago dividido). */
     @Serdeable
@@ -162,6 +166,14 @@ public final class SaleDtos {
                          @Nullable TicketLoyalty loyalty,
                          /** Solo en una venta al crédito. */
                          @Nullable TicketCredit onCredit) {}
+
+    /**
+     * La factura dibujada: `html` es una página completa, la misma que se imprime y de la que sale el PDF.
+     *
+     * @param paper en qué papel va ({@link com.erp_maya.invoice.InvoiceStyle}), para enmarcarla a su tamaño
+     */
+    @Serdeable
+    public record Document(Ticket ticket, String html, String paper) {}
 
     /**
      * @param dueDate   cuándo vence; nulo si se emitió sin plazo

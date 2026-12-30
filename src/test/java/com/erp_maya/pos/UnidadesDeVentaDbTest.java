@@ -7,6 +7,8 @@ import com.erp_maya.catalog.service.ProductService;
 import com.erp_maya.dashboard.repository.DashboardSaleItemRepository;
 import com.erp_maya.inventory.dto.StockDtos;
 import com.erp_maya.inventory.service.StockService;
+import com.erp_maya.invoice.InvoiceDocument;
+import com.erp_maya.invoice.InvoiceLook;
 import com.erp_maya.pos.dto.PosProductDtos;
 import com.erp_maya.pos.dto.SaleDtos;
 import com.erp_maya.pos.service.SaleTicketService;
@@ -48,7 +50,8 @@ class UnidadesDeVentaDbTest extends CajaConBase {
 
         SaleDtos.Ticket ticket = en(() -> ctx.getBean(SaleTicketService.class).ticket(v.id()));
         assertEquals(List.of("Quintal", "Libra"), ticket.lines().stream().map(SaleDtos.TicketLine::unit).toList());
-        assertTrue(SaleTicketService.xhtml(ticket).contains("1 Quintal x Q 590.00"), SaleTicketService.xhtml(ticket));
+        String papel = InvoiceDocument.html(ticket, InvoiceLook.STANDARD, null);
+        assertTrue(papel.contains("1 Quintal x Q 590.00"), papel);
 
         // Lo más vendido suma libras, no «1 quintal + 15 libras = 16».
         Object[] top = en(() -> ctx.getBean(DashboardSaleItemRepository.class).topProductsSince(empresa, Instant.now().minusSeconds(3600),

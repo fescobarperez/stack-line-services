@@ -189,5 +189,11 @@
     <include file="changes/149_credit_and_stock_at_the_counter.sql" relativeToChangelogFile="true"/>
     <include file="changes/150_fel_certification.sql" relativeToChangelogFile="true"/>
     <include file="changes/151_fel_annulment_xml.sql" relativeToChangelogFile="true"/>
+    <include file="changes/152_sale_origin.sql" relativeToChangelogFile="true"/>
+    <include file="changes/153_invoice_designs.sql" relativeToChangelogFile="true"/>
+    <include file="changes/154_invoice_looks.sql" relativeToChangelogFile="true"/>
+    <include file="changes/155_first_invoice_designs.sql" relativeToChangelogFile="true"/>
+    <include file="changes/156_sale_fiscal_number.sql" relativeToChangelogFile="true"/>
+    <include file="changes/157_cash_count.sql" relativeToChangelogFile="true"/>
 
 </databaseChangeLog>

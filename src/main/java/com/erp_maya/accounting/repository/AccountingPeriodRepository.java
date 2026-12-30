@@ -50,7 +50,7 @@ public interface AccountingPeriodRepository extends JpaRepository<AccountingPeri
 
     /** Documentos de venta vigentes del período que no generaron partida. */
     @Query(value = """
-            SELECT s.doc_number FROM sales s
+            SELECT COALESCE(s.fiscal_number, s.doc_number) FROM sales s
             WHERE s.company_id = :companyId AND s.status <> 'cancelled' AND s.total <> 0
               AND CAST(s.sale_date AT TIME ZONE 'America/Guatemala' AS DATE) BETWEEN :desde AND :hasta
               AND NOT EXISTS (SELECT 1 FROM journal_entries e

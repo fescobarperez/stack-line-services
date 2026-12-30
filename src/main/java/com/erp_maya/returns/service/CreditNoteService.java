@@ -15,6 +15,7 @@ import com.erp_maya.fel.service.FelStatus;
 import com.erp_maya.inventory.domain.StockMovement;
 import com.erp_maya.inventory.service.InventoryPostingService;
 import com.erp_maya.inventory.service.StockService;
+import com.erp_maya.invoice.service.InvoiceLooks;
 import com.erp_maya.loyalty.service.SaleLoyaltyService;
 import com.erp_maya.pos.domain.CashRegister;
 import com.erp_maya.pos.domain.Sale;
@@ -95,6 +96,7 @@ public class CreditNoteService {
     private final SaleBankService banks;
     private final ClientAdvanceService advances;
     private final SaludInvoiceService salud;
+    private final InvoiceLooks looks;
     private final TenantContext tenant;
 
     public CreditNoteService(CreditNoteRepository notes, SaleRepository sales, PaymentRepository payments,
@@ -103,7 +105,8 @@ public class CreditNoteService {
                              InventoryPostingService accounting,
                              DocumentSequenceService sequences, PostingService posting, FelService fel,
                              SaleLoyaltyService loyalty, SaleBankService banks, ClientAdvanceService advances,
-                             SaludInvoiceService salud, TenantContext tenant) {
+                             SaludInvoiceService salud, InvoiceLooks looks, TenantContext tenant) {
+        this.looks = looks;
         this.banks = banks;
         this.advances = advances;
         this.salud = salud;
@@ -138,7 +141,7 @@ public class CreditNoteService {
     public List<CreditNoteDtos.SaleOption> options(@Nullable String q) {
         String patron = "%" + (q == null ? "" : q.trim().toLowerCase(Locale.ROOT)) + "%";
         return sales.acreditables(tenant.getCompanyId(), patron, Pageable.from(0, MAX_OPCIONES)).stream()
-                .map(s -> new CreditNoteDtos.SaleOption(s.getId(), s.getDocNumber(), s.getSaleDate(),
+                .map(s -> new CreditNoteDtos.SaleOption(s.getId(), s.visibleNumber(), s.getSaleDate(),
                         s.getClient() != null ? s.getClient().getName() : null, s.getTotal(), s.isCredit()))
                 .toList();
     }
@@ -168,7 +171,7 @@ public class CreditNoteService {
                 .sorted(Comparator.comparing((CreditNoteDtos.Shift x) -> !x.own()).thenComparing(CreditNoteDtos.Shift::name))
                 .toList();
 
-        return new CreditNoteDtos.Returnable(s.getId(), s.getDocNumber(), s.getDocType(), s.getSaleDate(),
+        return new CreditNoteDtos.Returnable(s.getId(), s.visibleNumber(), s.getDocType(), s.getSaleDate(),
                 s.getClient() != null ? s.getClient().getId() : null,
                 s.getClient() != null ? s.getClient().getName() : null,
                 s.getClient() != null ? s.getClient().getNit() : null,
@@ -199,13 +202,13 @@ public class CreditNoteService {
         String medio = medio(req.refundMethod(), venta);
         boolean aSaldo = SALDO.equals(medio);
         if (aSaldo && venta.getClient() == null) {
-            throw new IllegalStateException("La venta " + venta.getDocNumber()
+            throw new IllegalStateException("La venta " + venta.visibleNumber()
                     + " no tiene cliente registrado: no hay a qué cuenta abonar. Devuelve el dinero.");
         }
         if (!aSaldo) {
             BigDecimal limite = limiteEnDinero(venta, previo, companyId);
             if (nota.total().compareTo(limite) > 0) {
-                throw new IllegalStateException("La venta " + venta.getDocNumber() + " fue al crédito y de ella solo hay Q "
+                throw new IllegalStateException("La venta " + venta.visibleNumber() + " fue al crédito y de ella solo hay Q "
                         + limite.setScale(2, RoundingMode.HALF_UP).toPlainString()
                         + " pagados por devolver en dinero. Pon la nota a la cuenta del cliente.");
             }
@@ -266,7 +269,7 @@ public class CreditNoteService {
         for (SaleItem i : doc.getItems()) {
             CreditNoteItem ni = new CreditNoteItem();
             ni.setProduct(i.getProduct());
-            ni.setItemName(i.getProduct() != null ? i.getProduct().getName() : i.getConcept());
+            ni.setItemName(i.description());
             ni.setQuantity(i.getQuantity());
             ni.setUnitName(i.unitLabel());
             ni.setUnitPrice(i.getLineTotal().divide(i.getQuantity(), 2, RoundingMode.HALF_UP));
@@ -313,10 +316,10 @@ public class CreditNoteService {
         Sale s = sales.findByIdAndCompanyId(saleId, companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Venta " + saleId + " no encontrada"));
         if ("cancelled".equalsIgnoreCase(s.getStatus())) {
-            throw new IllegalStateException("La venta " + s.getDocNumber() + " está anulada; no hay nada que devolver.");
+            throw new IllegalStateException("La venta " + s.visibleNumber() + " está anulada; no hay nada que devolver.");
         }
         if (NO_ACREDITABLES.contains(s.getDocType())) {
-            throw new IllegalStateException(s.getDocNumber()
+            throw new IllegalStateException(s.visibleNumber()
                     + " no es una factura. Para dejar sin efecto una nota, anúlala en Facturación.");
         }
         fel.modoDeNota(saleId, "NCRE");   // Lanza si la SAT no la aceptaría: mejor antes de llenarla.
@@ -367,7 +370,7 @@ public class CreditNoteService {
 
         List<CreditNoteRules.Vendido> vendidos = venta.getItems().stream()
                 .sorted(Comparator.comparing(SaleItem::getId))
-                .map(i -> new CreditNoteRules.Vendido(i.getId(), nombre(i),
+                .map(i -> new CreditNoteRules.Vendido(i.getId(), i.description(),
                         i.getProduct() != null ? i.getProduct().getId() : null, i.getQuantity(), i.getLineTotal(),
                         porRenglon.getOrDefault(i.getId(), BigDecimal.ZERO), i.unitLabel(), i.getStockQuantity(),
                         existenciaPorRenglon.getOrDefault(i.getId(), BigDecimal.ZERO)))
@@ -378,10 +381,6 @@ public class CreditNoteService {
             vendidos = vendidos.stream().map(v -> v.conDevuelto(extra.getOrDefault(v.itemId(), BigDecimal.ZERO))).toList();
         }
         return new Anterior(vendidos, acreditado, enDinero, documentos);
-    }
-
-    private static String nombre(SaleItem i) {
-        return i.getProduct() != null ? i.getProduct().getName() : i.getConcept();
     }
 
     /** De una venta al crédito solo se devuelve en dinero lo que el cliente ya pagó de ella. */
@@ -451,6 +450,7 @@ public class CreditNoteService {
         d.setClient(venta.getClient());
         d.setBranch(venta.getBranch());
         d.setProjectId(venta.getProjectId());
+        d.setOrigin(venta.getOrigin());
         d.setUser(user);
         d.setCashRegister(turno);
         d.setSaleDate(Instant.now());
@@ -461,7 +461,7 @@ public class CreditNoteService {
 
         if (CreditNoteRules.DESCUENTO.equals(tipo)) {
             SaleItem i = new SaleItem();
-            i.setConcept("Descuento sobre " + venta.getDocNumber());
+            i.setConcept("Descuento sobre " + venta.visibleNumber());
             i.setQuantity(BigDecimal.ONE);
             i.setUnitPrice(nota.total());
             i.setLineTotal(nota.total());
@@ -475,6 +475,7 @@ public class CreditNoteService {
                 i.setRelatedItemId(o.getId());
                 i.setProduct(o.getProduct());
                 i.setConcept(o.getConcept());
+                if (o.getProduct() != null) i.nameAs(o.description(), o.code());
                 i.setQuantity(r.cantidad());
                 i.setSaleUnitId(o.getSaleUnitId());
                 i.setUnitName(o.getUnitName());
@@ -496,6 +497,7 @@ public class CreditNoteService {
         d.setTotal(nota.total());
         d.setTax(nota.iva());
         d.setSubtotal(nota.total().subtract(nota.iva()));
+        d.setInvoiceLookId(looks.paraEmitir(d));
         return d;
     }
 
@@ -518,10 +520,11 @@ public class CreditNoteService {
     private static CreditNoteDtos.Response toResponse(CreditNote n) {
         var items = n.getItems().stream().map(i -> new CreditNoteDtos.ItemResponse(
                 i.getId(), i.getProduct() != null ? i.getProduct().getId() : null,
-                i.getProduct() != null ? i.getProduct().getName() : i.getItemName(),
+                i.getItemName() != null || i.getProduct() == null ? i.getItemName() : i.getProduct().getName(),
                 i.getQuantity(), i.getUnitPrice(), i.getLineTotal(), i.getUnitName())).toList();
         Sale d = n.getDocument();
-        return new CreditNoteDtos.Response(n.getId(), n.getDocNumber(), n.getNoteType(), n.getTicketRef(),
+        return new CreditNoteDtos.Response(n.getId(), d != null ? d.visibleNumber() : n.getDocNumber(), n.getNoteType(),
+                n.getSale() != null ? n.getSale().visibleNumber() : n.getTicketRef(),
                 n.getSale() != null ? n.getSale().getId() : null,
                 n.getClient() != null ? n.getClient().getId() : null,
                 n.getClientName(), n.getClientNit(), n.getCashier(), n.getBranchName(),

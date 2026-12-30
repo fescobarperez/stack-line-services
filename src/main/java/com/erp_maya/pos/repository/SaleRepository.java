@@ -50,10 +50,14 @@ public interface SaleRepository extends JpaRepository<Sale, Long> {
         return momentoUltimaCompra(cuenta, excepto).map(i -> i.atZone(ZoneId.systemDefault()).toLocalDate());
     }
 
-    /** Facturas vigentes que admiten nota de crédito, buscadas por número, cliente o NIT. */
+    /** La SAT ya le dio serie y número ({@link Sale#visibleNumber()}). */
+    @Query(value = "UPDATE sales SET fiscal_number = :numero WHERE id = :id", nativeQuery = true)
+    void certificada(Long id, String numero);
+
+    /** Facturas vigentes que admiten nota de crédito, buscadas por número (el de la SAT o el correlativo), cliente o NIT. */
     @Query("SELECT s FROM Sale s LEFT JOIN FETCH s.client c WHERE s.companyId = :companyId AND s.status <> 'cancelled' "
             + "AND s.docType NOT IN ('NCRE','NDEB','NABN','RECI') AND s.total > 0 "
-            + "AND (LOWER(s.docNumber) LIKE :q OR LOWER(c.name) LIKE :q OR LOWER(c.nit) LIKE :q) ORDER BY s.id DESC")
+            + "AND (LOWER(s.docNumber) LIKE :q OR LOWER(s.fiscalNumber) LIKE :q OR LOWER(c.name) LIKE :q OR LOWER(c.nit) LIKE :q) ORDER BY s.id DESC")
     List<Sale> acreditables(Long companyId, String q, Pageable pageable);
 
     /** Lo facturado al crédito de un proyecto, menos sus notas a la cuenta del cliente. */

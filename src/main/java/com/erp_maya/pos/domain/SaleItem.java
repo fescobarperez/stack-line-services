@@ -76,6 +76,13 @@ public class SaleItem {
     @Column(name = "concept")
     private String concept;
 
+    /** El nombre y el código del producto el día de la venta: es lo que dice la factura aunque la ficha cambie. */
+    @Column(name = "product_name")
+    private String productName;
+
+    @Column(name = "product_code")
+    private String productCode;
+
     /** En una nota de crédito, el renglón de la venta original que se devuelve (118). */
     @Column(name = "related_item_id")
     private Long relatedItemId;
@@ -118,6 +125,22 @@ public class SaleItem {
     /** Cómo se dice en el ticket: «2 Quintal». Nulo en un renglón sin producto. */
     public String unitLabel() {
         return unitName != null ? unitName : product != null ? product.getUnit() : null;
+    }
+
+    /** Lo que dice la factura: el nombre con que se vendió o, en un servicio, su concepto. */
+    public String description() {
+        return productName != null ? productName : product != null ? product.getName() : concept;
+    }
+
+    /** El código con que se vendió; nulo en un servicio. */
+    public String code() {
+        return productCode != null ? productCode : product != null ? product.getSku() : null;
+    }
+
+    /** Anota cómo se llama hoy el producto. */
+    public void nameAs(String name, String code) {
+        this.productName = name;
+        this.productCode = code;
     }
 
     public BigDecimal getUnitPrice() { return unitPrice; }

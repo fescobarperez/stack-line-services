@@ -9,6 +9,9 @@ import com.erp_maya.fel.service.FelJobs;
 import com.erp_maya.fel.service.FelService;
 import com.erp_maya.platform.dto.PlatformFelDtos;
 import com.erp_maya.platform.service.PlatformFelService;
+import com.erp_maya.invoice.InvoiceDocument;
+import com.erp_maya.invoice.InvoiceLook;
+import com.erp_maya.invoice.InvoiceText;
 import com.erp_maya.pos.dto.SaleDtos;
 import com.erp_maya.pos.service.SaleService;
 import com.erp_maya.pos.service.SaleTicketService;
@@ -16,6 +19,7 @@ import com.erp_maya.pos.service.SaleVoidService;
 import com.erp_maya.returns.dto.CreditNoteDtos;
 import com.erp_maya.returns.service.CreditNoteService;
 import com.fasterxml.jackson.databind.JsonNode;
+import io.micronaut.data.model.Pageable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -88,10 +92,51 @@ class FacturaElectronicaDbTest extends CajaConBase {
         assertNull(t.fel().resolution(), "lo que vale es la autorización de la SAT");
         assertEquals(NIT, t.companyNit(), "el emisor impreso es el que certificó");
         assertEquals("Emisor de prueba", t.legalName());
-        String papel = SaleTicketService.xhtml(t);
+        String papel = InvoiceDocument.html(t, InvoiceLook.STANDARD, null);
         assertTrue(papel.contains(f.uuid()) && papel.contains("SIN VALIDEZ FISCAL") && papel.contains("DIGIFACT SERVICIOS"), papel);
         assertTrue(en(() -> ctx.getBean(FelService.class).xml(f.id())).contains(f.uuid()));
         assertTrue(new String(en(() -> ctx.getBean(FelService.class).pdf(f.id()))).startsWith("%PDF"));
+    }
+
+    @Test
+    void yaCertificadaSeLlamaComoLaSatYElCorrelativoLaSigueEncontrando() {
+        Long cliente = cliente(NIT, "Constructora");
+        digifact.modo = Modo.CORTA_DESPUES;
+        SaleDtos.Response v = venderA(cliente, "FACT", "3");
+        FelDtos.Response f = esperarIntento(v.id());
+        assertNull(venta(v.id()).fiscalNumber(), "la SAT todavía no contesta");
+        assertEquals(v.docNumber(), numeroImpreso(v.id()));
+        digifact.modo = Modo.NORMAL;
+        yaLeToca(f.id());
+        ctx.getBean(FelJobs.class).reintentarPendientes();
+
+        f = dte(v.id());
+        String numero = f.series() + "-" + f.number();
+        assertEquals(numero, venta(v.id()).fiscalNumber());
+        assertEquals(v.docNumber(), venta(v.id()).docNumber(), "las partidas y el inventario la nombran así");
+        assertEquals(numero, numeroImpreso(v.id()));
+        for (String q : List.of(f.number(), numero.toLowerCase(), v.docNumber())) {
+            assertEquals(List.of(numero), en(() -> ctx.getBean(CreditNoteService.class).options(q)).stream()
+                    .map(CreditNoteDtos.SaleOption::docNumber).toList(), q);
+        }
+
+        CreditNoteDtos.Response nota = notaDeCredito(v.id());
+        assertEquals(numero, nota.ticketRef());
+        FelDtos.Response n = esperar(nota.documentId(), "autorizado");
+        assertEquals(numero, ticket(nota.documentId()).relatedDocNumber());
+        CreditNoteDtos.Response guardada = en(() -> ctx.getBean(CreditNoteService.class).list(Pageable.from(0, 50))).getContent().stream()
+                .filter(x -> x.id().equals(nota.id())).findFirst().orElseThrow();
+        assertEquals(n.series() + "-" + n.number(), guardada.docNumber());
+        assertEquals(numero, guardada.ticketRef());
+
+        assertTrue(error(() -> anular(v.id())).contains("La venta " + numero + " tiene notas"));
+        anular(nota.documentId());
+        anular(v.id());
+        assertEquals(numero, venta(v.id()).fiscalNumber(), "anulada sigue siendo la misma factura");
+    }
+
+    private String numeroImpreso(Long venta) {
+        return InvoiceText.numero(ticket(venta));
     }
 
     @Test
@@ -127,7 +172,7 @@ class FacturaElectronicaDbTest extends CajaConBase {
         assertEquals("pendiente", f.status());
         assertEquals("paid", venta(v.id()).status(), "la venta no espera a la factura");
         assertEquals("pendiente", ticket(v.id()).fel().status());
-        assertTrue(SaleTicketService.xhtml(ticket(v.id())).contains("en proceso de certificación"));
+        assertTrue(InvoiceDocument.html(ticket(v.id()), InvoiceLook.STANDARD, null).contains("en proceso de certificación"));
 
         digifact.modo = Modo.NORMAL;
         yaLeToca(f.id());
@@ -352,6 +397,7 @@ class FacturaElectronicaDbTest extends CajaConBase {
         Long vieja = venderA(cliente(NIT, "Constructora"), "FACT", "2").id();
         assertEquals("autorizado", dte(vieja).status());
         assertEquals("simulado", dte(vieja).mode());
+        assertNull(venta(vieja).fiscalNumber(), "su serie y su número son inventados");
 
         activar(true, null);
         ctx.getBean(FelJobs.class).reintentarPendientes();

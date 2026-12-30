@@ -134,6 +134,10 @@ abstract class CajaConBase {
         }
     }
 
+    protected static Connection conexion() throws SQLException {
+        return DriverManager.getConnection(URL, "erp_maya", CLAVE);
+    }
+
     protected static long nuevo(String sql, Object... valores) throws SQLException {
         try (Connection c = DriverManager.getConnection(URL, "erp_maya", CLAVE); PreparedStatement ps = c.prepareStatement(sql)) {
             for (int i = 0; i < valores.length; i++) ps.setObject(i + 1, valores[i]);

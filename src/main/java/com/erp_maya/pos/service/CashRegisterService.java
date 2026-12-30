@@ -5,6 +5,7 @@ import com.erp_maya.accounting.service.PostingService;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.company.domain.Branch;
+import com.erp_maya.pos.domain.CashCount;
 import com.erp_maya.pos.domain.CashPoint;
 import com.erp_maya.pos.domain.CashRegister;
 import com.erp_maya.pos.domain.Sale;
@@ -88,7 +89,7 @@ public class CashRegisterService {
                 : total.add(valor(r.getSalesCredit())).divide(BigDecimal.valueOf(tickets), 2, RoundingMode.HALF_UP);
 
         List<CashRegisterDtos.ShiftSale> ultimas = ventas.stream().limit(ULTIMAS)
-                .map(v -> new CashRegisterDtos.ShiftSale(v.getId(), v.getDocNumber(), v.getSaleDate(),
+                .map(v -> new CashRegisterDtos.ShiftSale(v.getId(), v.visibleNumber(), v.getSaleDate(),
                         v.getPaymentMethod(), SaleService.resta(v) ? valor(v.getTotal()).negate() : valor(v.getTotal()), v.getStatus()))
                 .toList();
 
@@ -175,6 +176,7 @@ public class CashRegisterService {
             throw new IllegalStateException("El turno " + id + " ya está " + r.getStatus());
         }
         BigDecimal expectedCash = r.getOpeningAmount().add(r.getSalesCash()).subtract(r.getRefunds());
+        r.setCashCount(CashCount.para(req.cashCount(), req.closingAmount()));
         r.setClosingAmount(req.closingAmount());
         r.setDifference(req.closingAmount().subtract(expectedCash));
         r.setClosedAt(Instant.now());
@@ -215,6 +217,6 @@ public class CashRegisterService {
                 u != null ? u.getId() : null, u != null ? u.getName() : null,
                 r.getOpenedAt(), r.getClosedAt(), r.getOpeningAmount(), r.getClosingAmount(),
                 r.getSalesTotal(), r.getSalesCash(), r.getSalesCard(), r.getRefunds(),
-                r.getDifference(), r.getStatus(), valor(r.getSalesCredit()));
+                r.getDifference(), r.getStatus(), valor(r.getSalesCredit()), r.getCashCount());
     }
 }

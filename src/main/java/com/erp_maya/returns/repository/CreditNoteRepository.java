@@ -14,7 +14,8 @@ import java.util.Optional;
 @Repository
 public interface CreditNoteRepository extends JpaRepository<CreditNote, Long> {
 
-    @Query(value = "SELECT n FROM CreditNote n WHERE n.companyId = :companyId ORDER BY n.returnDate DESC, n.id DESC",
+    @Query(value = "SELECT n FROM CreditNote n LEFT JOIN FETCH n.document LEFT JOIN FETCH n.sale "
+            + "WHERE n.companyId = :companyId ORDER BY n.returnDate DESC, n.id DESC",
             countQuery = "SELECT COUNT(n) FROM CreditNote n WHERE n.companyId = :companyId")
     Page<CreditNote> recientes(Long companyId, Pageable pageable);
 

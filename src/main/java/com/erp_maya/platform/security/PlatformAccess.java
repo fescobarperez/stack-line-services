@@ -50,6 +50,12 @@ public final class PlatformAccess {
         return r == null ? "" : r.toString();
     }
 
+    /** Quién lo hizo, para anotarlo. */
+    public static String operatorName(Authentication auth) {
+        Object name = auth.getAttributes().get("name");
+        return name == null ? "Operador" : name.toString();
+    }
+
     /** Lanza 403 si el rol del operador no está entre los permitidos. */
     public static void require(Authentication auth, String... roles) {
         String rol = role(auth);

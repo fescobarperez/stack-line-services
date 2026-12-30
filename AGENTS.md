@@ -142,8 +142,34 @@ Guatemala: facturación electrónica **FEL/SAT** con tipos de DTE (`FACT`, `NCRE
 
 Piezas propias del negocio, por si no son obvias:
 
+- **La factura se dibuja una sola vez**, en `invoice/InvoiceDocument`: la misma página se ve en
+  la pantalla (`GET /api/sales/{id}/document`), se imprime, sale en PDF y va por correo. Se arma
+  con tablas porque openhtmltopdf no entiende flexbox, y el alto del rollo se mide, no se estima.
+- **El número de una factura es el de la SAT**: «serie-número» del DTE, en `sales.fiscal_number`, que
+  escribe `FelOutbox` al certificar. Para mostrarlo, `Sale.visibleNumber()` (o `InvoiceText.numero` en
+  el papel): si todavía no la certifican o es simulada, da el correlativo (`doc_number`). Este queda
+  para lo que la nombra antes de certificarse: inventario, partidas, bancos. Las búsquedas, por los dos.
+- **Diseños de factura**: papel + base + opciones (`InvoiceStyle`); `InvoiceRoll` dibuja el rollo,
+  `InvoiceSheet` las hojas, `InvoiceStamp` la «ANULADA» que el diseño movió de su lugar, e
+  `InvoiceText` lo que dicen todos. Lo fiscal no es una opción. Se
+  administran en la consola: guardar deja un borrador y publicar inserta una fila en
+  `invoice_design_versions`, que no se modifica porque hay facturas emitidas con ella. Por lo
+  mismo, un cambio que se note en el papel es una **base nueva** en `InvoiceStyle.BASES`, no un
+  retoque a la que ya se publicó; «Rollo estándar» tiene que salir siempre igual. La migración 155
+  dejó uno publicado por cada papel y base; una base nueva agrega el suyo en otra migración.
+- **Una factura emitida no cambia de aspecto ni de datos.** Quien guarda un documento le pide antes
+  su `look` a `InvoiceLooks.paraEmitir`: versión del diseño que la empresa eligió para esa área, pie,
+  logo, color, y nombre, NIT, dirección y teléfono de ese día. Queda en `sales.invoice_look_id` y no se
+  modifica; igual el nombre y el código del producto en `sale_items` (`SaleItem.description()`, no
+  `getProduct().getName()`). Un dato nuevo que salga impreso se congela en los mismos lugares.
+  El logo se baja al guardarlo en Configuración (`InvoiceLogos`): vender no sale a internet.
+  `sales.origin` dice de dónde salió la venta (`pos`, `salud`, `proyectos`); quien facture desde
+  otro módulo lo pasa a `SaleService.createInterna`.
 - **Turnos de caja**: una caja abierta se asocia a un usuario y hay que cerrarla
   con su arqueo antes de operar al día siguiente.
+  Si se contó por billete y moneda, `cash_registers.cash_count` guarda el conteo y tiene
+  que sumar `closing_amount` (`CashCount.para`). Qué valores se cuentan lo dice la empresa
+  (`pos.cash_bills`, `pos.cash_coins`); cambiarlos no altera los cortes ya hechos.
 - **Autorizaciones**: motor genérico y reutilizable con niveles jerárquicos, por
   PIN o por bandeja. Se usa en descuentos libres del POS, ventas sobre el límite de
   crédito o sin existencia, y en sobrecosto y sobrefacturación de proyectos. Un tipo nuevo
