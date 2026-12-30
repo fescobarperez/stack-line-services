@@ -3,7 +3,10 @@ package com.erp_maya.pos.service;
 import com.erp_maya.receivable.service.ClientAdvanceService;
 import com.erp_maya.bank.service.SaleBankService;
 import com.erp_maya.catalog.domain.Product;
+import com.erp_maya.catalog.domain.ProductSaleUnit;
 import com.erp_maya.catalog.repository.ProductRepository;
+import com.erp_maya.catalog.service.ProductSaleUnits;
+import com.erp_maya.catalog.service.SellStep;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.accounting.service.PostingService;
@@ -88,9 +91,12 @@ public class SaleService {
     private final ProjectService projectService;
     private final SaleDiscountPolicy discountPolicy;
     private final ClientCreditPolicy creditPolicy;
+    private final PosCreditService posCredit;
+    private final SaleStockPolicy stockPolicy;
     private final SaleLoyaltyService loyalty;
     private final SaleBankService banks;
     private final ClientAdvanceService advances;
+    private final ProductSaleUnits saleUnits;
     private final TenantContext tenant;
 
     public SaleService(SaleRepository sales, ProductRepository products, BranchRepository branches,
@@ -100,7 +106,11 @@ public class SaleService {
                        TaxService taxService, ProjectRepositories.Projects projects,
                        ProjectService projectService, SaleDiscountPolicy discountPolicy, DocumentSequenceService sequences,
                        PostingService posting, ClientCreditPolicy creditPolicy, SaleLoyaltyService loyalty,
-                       SaleBankService banks, ClientAdvanceService advances) {
+                       SaleBankService banks, ClientAdvanceService advances, ProductSaleUnits saleUnits,
+                       PosCreditService posCredit, SaleStockPolicy stockPolicy) {
+        this.posCredit = posCredit;
+        this.stockPolicy = stockPolicy;
+        this.saleUnits = saleUnits;
         this.banks = banks;
         this.advances = advances;
         this.creditPolicy = creditPolicy;
@@ -139,10 +149,12 @@ public class SaleService {
     /**
      * Venta del POS o factura de un proyecto. Su descuento libre pasa por
      * Autorizaciones: quien llama no puede decir que ya está revisado.
+     *
+     * @param cajeroId quien tiene la sesión abierta: es quien cobra, diga lo que diga la petición
      */
     @Transactional
-    public SaleDtos.Response create(SaleDtos.Request req) {
-        return registrar(req, true);
+    public SaleDtos.Response create(SaleDtos.Request req, @Nullable Long cajeroId) {
+        return registrar(req, cajeroId != null ? cajeroId : req.userId(), true);
     }
 
     /**
@@ -151,13 +163,12 @@ public class SaleService {
      */
     @Transactional
     public SaleDtos.Response createInterna(SaleDtos.Request req) {
-        return registrar(req, false);
+        return registrar(req, req.userId(), false);
     }
 
-    private SaleDtos.Response registrar(SaleDtos.Request req, boolean revisarDescuento) {
+    private SaleDtos.Response registrar(SaleDtos.Request req, @Nullable Long cajeroId, boolean delMostrador) {
         Long companyId = tenant.getCompanyId();
-        User user = req.userId() == null ? null
-                : users.findByIdAndCompanyId(req.userId(), companyId).orElse(null);
+        User user = cajeroId == null ? null : users.findByIdAndCompanyId(cajeroId, companyId).orElse(null);
         // La sucursal es obligatoria en la base, pero quien factura un avance de
         // proyecto desde la oficina no tiene por qué elegirla: se toma la del
         // usuario y, si no tiene, la de la empresa. El POS la sigue mandando.
@@ -210,6 +221,14 @@ public class SaleService {
         }
         boolean credit = Boolean.TRUE.equals(req.credit());
         sale.setCredit(credit);
+        // Una nota puede corregir una venta vieja al crédito que quedó sin cliente.
+        if (credit && !AMENDING_TYPES.contains(docType)) {
+            if (sale.getClient() == null) {
+                throw new IllegalStateException("Una venta al crédito necesita un cliente: sin él no hay a quién cobrarle.");
+            }
+            // La factura de un proyecto también puede ir al crédito, pero esa no la decide la caja.
+            if (delMostrador && req.projectId() == null) posCredit.revisar(sale.getClient());
+        }
 
         // Una venta al fiado no mueve dinero, así que no pertenece a ningún
         // arqueo: facturar un avance de proyecto a crédito es trabajo de
@@ -236,6 +255,8 @@ public class SaleService {
                     "Una venta de contado necesita un turno de caja abierto.");
         }
 
+        // Antes de leer los productos: la existencia y el costo que se lean ya no cambian.
+        stockService.lock(req.items().stream().map(SaleDtos.ItemRequest::productId).toList());
         BigDecimal total = BigDecimal.ZERO;
         for (SaleDtos.ItemRequest ir : req.items()) {
             // Sin producto es un renglón de servicio: no existe en catálogo, no
@@ -248,20 +269,38 @@ public class SaleService {
                     : products.findByIdAndCompanyId(ir.productId(), companyId)
                         .orElseThrow(() -> new ResourceNotFoundException(
                                 "Producto " + ir.productId() + " no encontrado"));
-            BigDecimal discount = ir.discount() != null ? ir.discount() : BigDecimal.ZERO;
-            BigDecimal lineTotal = ir.unitPrice().multiply(ir.quantity()).subtract(discount);
+            // Sin unidad se vende en la del producto, como siempre lo mandó la caja.
+            ProductSaleUnit unidad = product == null || ir.saleUnitId() == null ? null : saleUnits.forSale(product, ir.saleUnitId());
+            String nombre = product == null ? ir.concept()
+                    : unidad == null ? product.getName() : product.getName() + " (" + unidad.getName() + ")";
+            // De cuánto en cuánto se vende es para el mostrador; Caja clínica cobra lo que
+            // se usó en la cita, que puede ser media ampolla.
+            if (product != null && delMostrador) {
+                SellStep.revisar(nombre, ir.quantity(), unidad == null ? product.getSellStep() : unidad.getSellStep());
+            } else SellStep.revisarCantidad(nombre, ir.quantity());
+            BigDecimal discount = ir.discount() != null ? ir.discount().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
+            // Cada renglón al centavo, como lo suma la caja: si no, con 12.375 metros el
+            // total de aquí y el de la pantalla pueden diferir.
+            BigDecimal lineTotal = ir.unitPrice().multiply(ir.quantity()).setScale(2, RoundingMode.HALF_UP).subtract(discount);
 
             SaleItem item = new SaleItem();
             item.setProduct(product);
             item.setConcept(ir.concept());
             item.setQuantity(ir.quantity());
+            if (product != null) {
+                BigDecimal factor = unidad == null ? BigDecimal.ONE : unidad.getFactor();
+                item.setSaleUnitId(unidad == null ? null : unidad.getId());
+                item.setUnitName(unidad == null ? product.getUnit() : unidad.getName());
+                item.setUnitFactor(factor);
+                item.setStockQuantity(ProductSaleUnits.inStock(ir.quantity(), factor));
+            }
             item.setUnitPrice(ir.unitPrice());
             item.setDiscount(discount);
             // El origen decide si el descuento necesitó autorización y alimenta
             // las estadísticas de promociones.
             item.setDiscountSource(discount.signum() == 0 ? "none"
                     : (ir.promotionId() != null ? "promo"
-                       : (!revisarDescuento && ir.discountSource() != null ? ir.discountSource() : "manual")));
+                       : (!delMostrador && ir.discountSource() != null ? ir.discountSource() : "manual")));
             item.setPromotionId(ir.promotionId());
             item.setLineTotal(lineTotal);
             sale.addItem(item);
@@ -269,7 +308,8 @@ public class SaleService {
         }
 
         // Descuento manual sobre el total, aparte de los de línea.
-        BigDecimal headerDiscount = req.discountTotal() != null ? req.discountTotal() : BigDecimal.ZERO;
+        BigDecimal headerDiscount = req.discountTotal() != null
+                ? req.discountTotal().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
         sale.setProjectId(req.projectId());
         if (headerDiscount.signum() > 0) {
             if (headerDiscount.compareTo(total) > 0) {
@@ -285,7 +325,8 @@ public class SaleService {
                         .divide(base, 3, RoundingMode.HALF_UP));
         }
 
-        Long autorizacion = revisarDescuento ? discountPolicy.revisar(sale, headerDiscount, req.authorizationId()) : null;
+        if (delMostrador && !AMENDING_TYPES.contains(docType)) stockPolicy.revisar(sale, req.stockAuthorizationId());
+        Long autorizacion = delMostrador ? discountPolicy.revisar(sale, headerDiscount, req.authorizationId()) : null;
 
         // Puntos canjeados: rebajan lo que queda después del descuento, y van
         // aparte de él porque no los autoriza nadie, son del cliente.
@@ -307,10 +348,7 @@ public class SaleService {
             creditPolicy.revisar(sale.getClient(), credit, total, req.creditAuthorizationId(), sale.getDocNumber());
         }
         // El plazo que tiene hoy: cambiarlo después no mueve las ya emitidas.
-        if (credit && sale.getClient() != null) {
-            Integer plazo = sale.getClient().getPaymentTerms();
-            sale.setDueDate(LocalDate.now().plusDays(plazo != null ? plazo : 0));
-        }
+        if (credit && sale.getClient() != null) sale.setDueDate(ClientCreditPolicy.vencimiento(sale.getClient()));
         sale.setTax(tax);
         sale.setSubtotal(total.subtract(tax));
 
@@ -349,7 +387,7 @@ public class SaleService {
         for (SaleItem item : saved.getItems()) {
             if (item.getProduct() == null) continue;   // renglón de servicio
             salidas.addAll(stockService.move(item.getProduct(), branch, user, "sale",
-                    item.getQuantity().negate(), "sale", saved.getDocNumber(), null));
+                    item.getStockQuantity().negate(), "sale", saved.getDocNumber(), null));
         }
 
         // Cuadre de caja. El crédito queda fuera: al cerrar el turno se cuenta
@@ -362,6 +400,10 @@ public class SaleService {
                     : SalePaymentRules.porMedio(req.paymentMethod(), total);
             register.setSalesCash(register.getSalesCash().add(medios.get(SalePaymentRules.EFECTIVO)));
             register.setSalesCard(register.getSalesCard().add(medios.get(SalePaymentRules.TARJETA)));
+            registers.update(register);
+        } else if (register != null) {
+            // Un dato aparte en el corte: ni al total ni al efectivo esperado.
+            register.setSalesCredit(register.getSalesCredit().add(total));
             registers.update(register);
         }
 
@@ -376,10 +418,8 @@ public class SaleService {
                 costCenterOf(saved.getProjectId()));
         loyalty.registrar(saved);
 
-        // DTE de la venta. En Guatemala toda venta pagada emite factura, así que se
-        // certifica en la misma transacción: si el DTE falla, la venta no queda huérfana.
-        // Nota: FelService.certify() hoy simula al certificador; cuando se integre el
-        // proveedor real habrá que sacar esto de la transacción y manejar contingencia.
+        // DTE de la venta. En Guatemala toda venta pagada emite factura, así que nace con ella
+        // en la misma transacción; al certificador se envía después de confirmarla (FelJobs).
         if ("paid".equalsIgnoreCase(saved.getStatus())) {
             fel.certify(new FelDtos.CertifyRequest(
                     saved.getId(), saved.getDocType(), saved.getSeries()));
@@ -504,7 +544,8 @@ public class SaleService {
         var items = s.getItems().stream().map(i -> new SaleDtos.ItemResponse(
                 i.getId(), i.getProduct() != null ? i.getProduct().getId() : null,
                 i.getProduct() != null ? i.getProduct().getName() : i.getConcept(),
-                i.getQuantity(), i.getUnitPrice(), i.getDiscount(), i.getLineTotal())).toList();
+                i.getQuantity(), i.getUnitPrice(), i.getDiscount(), i.getLineTotal(),
+                i.getSaleUnitId(), i.unitLabel(), i.getUnitFactor())).toList();
         return new SaleDtos.Response(s.getId(), s.getDocNumber(), s.getDocType(), s.getSeries(),
                 s.getRelatedSaleId(), s.getReason(),
                 s.getClient() != null ? s.getClient().getId() : null,

@@ -2,13 +2,17 @@ package com.erp_maya.catalog.service;
 
 import com.erp_maya.catalog.domain.Category;
 import com.erp_maya.catalog.domain.Product;
+import com.erp_maya.catalog.domain.ProductBarcode;
+import com.erp_maya.catalog.domain.ProductSaleUnit;
 import com.erp_maya.catalog.domain.ProductSupplier;
 import com.erp_maya.catalog.domain.ProductSupplierPrice;
 import com.erp_maya.catalog.dto.ProductRequest;
 import com.erp_maya.catalog.dto.ProductResponse;
 import com.erp_maya.catalog.dto.ProductReviewDtos;
+import com.erp_maya.catalog.dto.ProductSummary;
 import com.erp_maya.catalog.dto.ProductSupplierDtos;
 import com.erp_maya.catalog.repository.CategoryRepository;
+import com.erp_maya.catalog.repository.ProductBarcodeRepository;
 import com.erp_maya.catalog.repository.ProductRepository;
 import com.erp_maya.catalog.repository.ProductSupplierPriceRepository;
 import com.erp_maya.catalog.repository.ProductSupplierRepository;
@@ -17,6 +21,8 @@ import com.erp_maya.common.TenantContext;
 import com.erp_maya.inventory.service.StockService;
 import com.erp_maya.partner.domain.Supplier;
 import com.erp_maya.partner.repository.SupplierRepository;
+import com.erp_maya.pricing.domain.ProductPrice;
+import com.erp_maya.pricing.service.VolumePrices;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.Pageable;
 import jakarta.inject.Singleton;
@@ -24,8 +30,16 @@ import jakarta.transaction.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** Lógica de negocio de productos. Todo queda acotado al inquilino actual. */
 @Singleton
@@ -37,12 +51,21 @@ public class ProductService {
     private final ProductSupplierPriceRepository priceHistory;
     private final SupplierRepository suppliers;
     private final StockService stockService;
+    private final ProductBarcodeRepository barcodes;
+    private final ProductSaleUnits saleUnits;
+    private final VolumePrices volumePrices;
+    private final ProductSearch search;
     private final TenantContext tenant;
 
     public ProductService(ProductRepository products, CategoryRepository categories,
                           ProductSupplierRepository productSuppliers,
                           ProductSupplierPriceRepository priceHistory, SupplierRepository suppliers,
-                          StockService stockService, TenantContext tenant) {
+                          StockService stockService, ProductBarcodeRepository barcodes, ProductSaleUnits saleUnits,
+                          VolumePrices volumePrices, ProductSearch search, TenantContext tenant) {
+        this.volumePrices = volumePrices;
+        this.barcodes = barcodes;
+        this.saleUnits = saleUnits;
+        this.search = search;
         this.products = products;
         this.categories = categories;
         this.productSuppliers = productSuppliers;
@@ -82,38 +105,76 @@ public class ProductService {
     /**
      * Con `categoryId`: los de esa categoría y sus subcategorías (el
      * planificador muestra una categoría con todo lo que cuelga de ella). Se
-     * combina con `itemType`; `search` no aplica ahí.
+     * combina con `itemType` y con `search`.
      */
     @Transactional
     public Page<ProductResponse> list(String search, String itemType, String review, Long categoryId, Pageable pageable) {
+        return list(search, itemType, review, categoryId, null, pageable);
+    }
+
+    /**
+     * Con {@code stock} ({@code ok}, {@code low}, {@code out}) o con un orden en
+     * {@code pageable} ({@code ?sort=price,desc}), la lista la arma la búsqueda:
+     * las tablas ya no necesitan tener todo el catálogo para ordenar o filtrar.
+     */
+    @Transactional
+    public Page<ProductResponse> list(String search, String itemType, String review, Long categoryId, String stock,
+                                      Pageable pageable) {
         Long companyId = tenant.getCompanyId();
-        if (categoryId != null && (review == null || review.isBlank())) {
-            List<Long> ids = conSubcategorias(categories.findByCompanyId(companyId), categoryId);
-            if (ids.isEmpty()) throw new ResourceNotFoundException("Categoría " + categoryId + " no encontrada");
-            Page<Product> page = itemType == null || itemType.isBlank()
-                    ? products.enCategorias(companyId, ids, pageable)
-                    : products.enCategoriasPorTipo(companyId, ids, itemType, pageable);
-            return page.map(this::toResponse);
-        }
         if (review != null && !review.isBlank()) {
             if (!List.of(Product.REVIEW_PENDING, Product.REVIEW_DISCARDED).contains(review)) {
                 throw new IllegalStateException("Estado de revisión no válido: " + review);
             }
-            return products.findByCompanyIdAndReviewStatusOrderByIdAsc(companyId, review, pageable).map(this::toResponse);
+            return pagina(products.findByCompanyIdAndReviewStatusOrderByIdAsc(companyId, review, pageable));
         }
-        boolean hasSearch = search != null && !search.isBlank();
+        List<Long> categorias = categoryId == null ? null : categoriaYSubcategorias(categoryId);
+        ProductSearch.Order orden = pageable.getSort().getOrderBy().stream().findFirst()
+                .map(o -> new ProductSearch.Order(o.getProperty(), !o.isAscending())).orElse(null);
+        String existencia = vacioANulo(stock);
+        boolean conTexto = search != null && !search.isBlank();
+        if (orden == null && existencia != null && !conTexto) orden = new ProductSearch.Order("name", false);
+        if (orden != null || conTexto) {
+            // Sin `size` se piden todos los que coinciden, como en el catálogo completo.
+            int size = pageable.isUnpaged() ? Integer.MAX_VALUE : pageable.getSize();
+            ProductSearch.Found f = this.search.find(new ProductSearch.Filter(search, itemType, categorias, false, null, existencia), orden,
+                    pageable.isUnpaged() ? 0 : pageable.getNumber(), size);
+            return pagina(Page.of(inOrder(f.ids()), pageable, f.total()));
+        }
         boolean hasType = itemType != null && !itemType.isBlank();
-        Page<Product> page;
-        if (hasType && hasSearch) {
-            page = products.buscarPorTipo(companyId, itemType, patron(search), pageable);
-        } else if (hasType) {
-            page = products.findByCompanyIdAndItemTypeAndReviewStatusIsNullOrderByIdAsc(companyId, itemType, pageable);
-        } else if (hasSearch) {
-            page = products.buscar(companyId, patron(search), pageable);
-        } else {
-            page = products.findByCompanyIdAndReviewStatusIsNullOrderByIdAsc(companyId, pageable);
+        if (categorias != null) {
+            return pagina(hasType ? products.enCategoriasPorTipo(companyId, categorias, itemType, pageable)
+                    : products.enCategorias(companyId, categorias, pageable));
         }
-        return page.map(this::toResponse);
+        return pagina(hasType ? products.findByCompanyIdAndItemTypeAndReviewStatusIsNullOrderByIdAsc(companyId, itemType, pageable)
+                : products.findByCompanyIdAndReviewStatusIsNullOrderByIdAsc(companyId, pageable));
+    }
+
+    /** Los totales de esa misma lista. */
+    @Transactional
+    public ProductSummary summary(String search, String itemType, Long categoryId, String stock) {
+        return this.search.summary(new ProductSearch.Filter(search, itemType,
+                categoryId == null ? null : categoriaYSubcategorias(categoryId), false, null, vacioANulo(stock)));
+    }
+
+    private static String vacioANulo(String s) {
+        return s == null || s.isBlank() ? null : s;
+    }
+
+    /** Una categoría y las que cuelgan de ella; no encontrada si no es de la empresa. */
+    @Transactional
+    public List<Long> categoriaYSubcategorias(Long categoryId) {
+        List<Long> ids = conSubcategorias(categories.findByCompanyId(tenant.getCompanyId()), categoryId);
+        if (ids.isEmpty()) throw new ResourceNotFoundException("Categoría " + categoryId + " no encontrada");
+        return ids;
+    }
+
+    /** Esos productos, en el orden en que se piden. */
+    @Transactional
+    public List<Product> inOrder(List<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        Map<Long, Product> porId = products.findByCompanyIdAndIdIn(tenant.getCompanyId(), ids).stream()
+                .collect(Collectors.toMap(Product::getId, Function.identity()));
+        return ids.stream().map(porId::get).filter(Objects::nonNull).toList();
     }
 
     @Transactional
@@ -148,6 +209,7 @@ public class ProductService {
         p.setMinStock(BigDecimal.ZERO);
         p.setPurchaseFactor(BigDecimal.ONE);
         p.setUnit("Unidad");
+        p.setSellStep(pasoDeLaUnidad(p.getUnit()));
         // price y cost son NOT NULL en la tabla: el DEFAULT 0 solo aplica si la
         // columna se omite, y el INSERT la manda en null. Sin precio = 0; el
         // asesor se lo pone al aprobarlo y la linea queda «por cotizar».
@@ -164,7 +226,7 @@ public class ProductService {
         p.setOrigin(Product.ORIGIN_ASSISTANT);
         p.setReviewStatus(Product.REVIEW_PENDING);
         p.setReviewNotes(req.notes() == null || req.notes().isBlank() ? null : req.notes().trim());
-        return toResponse(products.save(p));
+        return guardado(products.save(p));
     }
 
     /**
@@ -188,6 +250,7 @@ public class ProductService {
         p.setMinStock(BigDecimal.ZERO);
         p.setPurchaseFactor(BigDecimal.ONE);
         p.setUnit(unit == null || unit.isBlank() ? "Unidad" : unit.trim());
+        p.setSellStep(pasoDeLaUnidad(p.getUnit()));
         p.setPrice(BigDecimal.ZERO);
         p.setCost(cost != null && cost.signum() > 0 ? cost : BigDecimal.ZERO);
         p.setStatus("active");
@@ -198,7 +261,9 @@ public class ProductService {
         p.setOrigin(Product.ORIGIN_ASSISTANT);
         p.setReviewStatus(Product.REVIEW_PENDING);
         p.setReviewNotes(notes == null || notes.isBlank() ? null : notes.trim());
-        return products.save(p);
+        Product saved = products.save(p);
+        search.refresh(saved.getId());
+        return saved;
     }
 
     /**
@@ -245,7 +310,7 @@ public class ProductService {
             case ProductReviewDtos.Review.DISCARD -> p.setReviewStatus(Product.REVIEW_DISCARDED);
             default -> throw new IllegalStateException("Acción no válida: " + req.action());
         }
-        return toResponse(products.update(p));
+        return guardado(products.update(p));
     }
 
     /** ASIS-XXXXXX: provisional hasta que el asesor le ponga el suyo. */
@@ -276,13 +341,6 @@ public class ProductService {
                 java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
     }
 
-    /** «Pérgola» → «%pergola%»: minúsculas, sin tildes y sin comodines del usuario. */
-    static String patron(String search) {
-        String sinTildes = java.text.Normalizer.normalize(search.trim().toLowerCase(java.util.Locale.ROOT),
-                java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+", "");
-        return "%" + sinTildes.replace("%", "").replace("_", "") + "%";
-    }
-
     @Transactional
     public ProductResponse get(Long id) {
         return toResponse(find(id));
@@ -294,10 +352,12 @@ public class ProductService {
         Product p = new Product();
         p.setCompanyId(tenant.getCompanyId());
         apply(p, req);
+        if (req.sellStep() == null) p.setSellStep(pasoDeLaUnidad(p.getUnit()));
         Product saved = products.save(p);
         syncSupplier(saved, req, true);
-        Product updated = products.update(saved);
-        return toResponse(updated);
+        saleUnits.sync(saved, req.barcodes(), req.saleUnits());
+        syncVolumen(saved, req);
+        return guardado(products.update(saved));
     }
 
     @Transactional
@@ -402,12 +462,8 @@ public class ProductService {
         Long companyId = tenant.getCompanyId();
         suppliers.findByIdAndCompanyId(supplierId, companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Proveedor " + supplierId + " no encontrado"));
-        return productSuppliers.findByCompanyIdAndSupplierIdOrderByProductId(companyId, supplierId)
-                .stream()
-                .map(relation -> products.findByIdAndCompanyId(relation.getProductId(), companyId).orElse(null))
-                .filter(java.util.Objects::nonNull)
-                .map(this::toResponse)
-                .toList();
+        return toResponses(inOrder(productSuppliers.findByCompanyIdAndSupplierIdOrderByProductId(companyId, supplierId)
+                .stream().map(ProductSupplier::getProductId).toList()));
     }
 
     /**
@@ -459,15 +515,16 @@ public class ProductService {
         ensureSkuAvailable(req.sku(), id);
         apply(p, req);
         syncSupplier(p, req, false);
-        Product updated = products.update(p);
-        return toResponse(updated);
+        saleUnits.sync(p, req.barcodes(), req.saleUnits());
+        syncVolumen(p, req);
+        return guardado(products.update(p));
     }
 
     @Transactional
     public ProductResponse moveToCategory(Long id, Long categoryId) {
         Product product = find(id);
         product.setCategory(resolveCategory(categoryId));
-        return toResponse(products.update(product));
+        return guardado(products.update(product));
     }
 
     @Transactional
@@ -526,6 +583,19 @@ public class ProductService {
         p.setExpiryCriticalDays(critico);
         p.setExpiryWarningDays(atencion);
         if (req.vaccine() != null) p.setVaccine(req.vaccine());
+        if (req.brand() != null) p.setBrand(marca(req.brand()));
+        if (req.sellStep() != null) p.setSellStep(SellStep.valido(req.sellStep()));
+    }
+
+    private static String marca(String pedida) {
+        String limpia = pedida.strip();
+        return limpia.isEmpty() ? null : limpia.substring(0, Math.min(limpia.length(), 80));
+    }
+
+    /** Con lo que nace un producto: lo que diga su unidad de medida; si la empresa no la tiene, solo enteros. */
+    private BigDecimal pasoDeLaUnidad(String unidad) {
+        return unidad == null || unidad.isBlank() ? BigDecimal.ONE
+                : products.sellStepOfUnit(tenant.getCompanyId(), unidad).orElse(BigDecimal.ONE);
     }
 
     private static Integer dias(Integer valor, String campo) {
@@ -612,20 +682,60 @@ public class ProductService {
                 .ifPresent(existing -> {
                     throw new IllegalStateException("El SKU " + sku + " ya está registrado para otro producto");
                 });
+        saleUnits.ensureNotBarcode(sku, productId);
     }
 
-    private ProductResponse.SupplierCostResponse toSupplierResponse(ProductSupplier relation) {
-        Supplier supplier = suppliers.findByIdAndCompanyId(relation.getSupplierId(), relation.getCompanyId()).orElse(null);
-        return new ProductResponse.SupplierCostResponse(
-                relation.getSupplierId(), supplier == null ? null : supplier.getName(),
-                relation.getUnitCost(), relation.getPreferred());
+    /** Lo que se acaba de guardar: se puede buscar por lo nuevo y se devuelve como quedó. */
+    private ProductResponse guardado(Product p) {
+        search.refresh(p.getId());
+        return toResponse(p);
+    }
+
+    private Page<ProductResponse> pagina(Page<Product> page) {
+        return Page.of(toResponses(page.getContent()), page.getPageable(), page.getTotalSize());
+    }
+
+    /** Después de las unidades: el precio por volumen de una caja nueva necesita que ya exista. */
+    private void syncVolumen(Product p, ProductRequest req) {
+        if (req.volumePrices() == null && req.saleUnits() == null) return;
+        volumePrices.sync(p, saleUnits.of(List.of(p.getId())).getOrDefault(p.getId(), List.of()), req.volumePrices(), req.saleUnits());
     }
 
     private ProductResponse toResponse(Product p) {
+        return toResponses(List.of(p)).get(0);
+    }
+
+    /** Proveedores, códigos y existencias de todos se leen juntos: uno por uno eran tres consultas más por producto. */
+    private List<ProductResponse> toResponses(Collection<Product> lista) {
+        if (lista.isEmpty()) return List.of();
+        Long companyId = tenant.getCompanyId();
+        List<Long> ids = lista.stream().map(Product::getId).toList();
+        List<ProductSupplier> relaciones = productSuppliers.findByCompanyIdAndProductIdInOrderByPreferredDesc(companyId, ids);
+        Map<Long, String> proveedores = relaciones.isEmpty() ? Map.of() : suppliers.findByCompanyIdAndIdIn(companyId,
+                        relaciones.stream().map(ProductSupplier::getSupplierId).distinct().toList()).stream()
+                .collect(Collectors.toMap(Supplier::getId, Supplier::getName));
+        Map<Long, List<ProductResponse.SupplierCostResponse>> costos = relaciones.stream()
+                .collect(Collectors.groupingBy(ProductSupplier::getProductId, Collectors.mapping(
+                        x -> new ProductResponse.SupplierCostResponse(x.getSupplierId(), proveedores.get(x.getSupplierId()),
+                                x.getUnitCost(), x.getPreferred()), Collectors.toList())));
+        Map<Long, List<ProductBarcode>> codigos = barcodes.findByCompanyIdAndProductIdInOrderById(companyId, ids).stream()
+                .collect(Collectors.groupingBy(ProductBarcode::getProductId));
+        Map<Long, List<ProductSaleUnit>> unidades = saleUnits.of(ids);
+        Map<Long, List<ProductPrice>> volumen = volumePrices.of(ids);
+        Map<Long, BigDecimal> hay = stockService.totals(ids);
+        List<ProductResponse> out = new ArrayList<>(lista.size());
+        for (Product p : lista) {
+            out.add(toResponse(p, costos.getOrDefault(p.getId(), List.of()), codigos.getOrDefault(p.getId(), List.of()),
+                    unidades.getOrDefault(p.getId(), List.of()), volumen.getOrDefault(p.getId(), List.of()),
+                    hay.getOrDefault(p.getId(), BigDecimal.ZERO)));
+        }
+        return out;
+    }
+
+    private static ProductResponse toResponse(Product p, List<ProductResponse.SupplierCostResponse> supplierCosts,
+                                              List<ProductBarcode> codigos, List<ProductSaleUnit> unidades,
+                                              List<ProductPrice> volumen, BigDecimal hay) {
         Category c = p.getCategory();
-        List<ProductResponse.SupplierCostResponse> supplierCosts = productSuppliers
-                .findByCompanyIdAndProductIdOrderByPreferredDesc(p.getCompanyId(), p.getId())
-                .stream().map(this::toSupplierResponse).toList();
         return new ProductResponse(
                 p.getId(), p.getSku(), p.getName(),
                 c != null ? c.getId() : null,
@@ -639,8 +749,21 @@ public class ProductService {
                 p.getDescription(),
                 p.getLotControl() != null ? p.getLotControl() : "none",
                 p.getExpiryCriticalDays(), p.getExpiryWarningDays(),
-                p.isVaccine()
+                p.isVaccine(),
+                p.getBrand(), codigosDe(codigos, null), p.getSellStep(), hay,
+                unidades.stream().map(u -> new ProductResponse.SaleUnit(u.getId(), u.getName(), u.getFactor(), u.getPrice(),
+                        u.getSellStep(), u.isPreferred(), u.isActive(), codigosDe(codigos, u.getId()), volumenDe(volumen, u.getId()))).toList(),
+                volumenDe(volumen, null)
         );
+    }
+
+    private static List<ProductRequest.VolumePrice> volumenDe(List<ProductPrice> precios, Long unidad) {
+        return precios.stream().filter(x -> Objects.equals(x.getSaleUnitId(), unidad))
+                .map(x -> new ProductRequest.VolumePrice(x.getMinQuantity(), x.getPrice())).toList();
+    }
+
+    private static List<String> codigosDe(List<ProductBarcode> codigos, Long unidad) {
+        return codigos.stream().filter(b -> Objects.equals(b.getSaleUnitId(), unidad)).map(ProductBarcode::getCode).toList();
     }
 
     private Category resolveCategory(Long categoryId) {

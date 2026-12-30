@@ -82,9 +82,10 @@ public class CashRegisterService {
         BigDecimal otros = total.subtract(efectivo).subtract(tarjeta).max(BigDecimal.ZERO);
         BigDecimal esperado = valor(r.getOpeningAmount()).add(efectivo).subtract(valor(r.getRefunds()));
         // Ni las anuladas ni las notas de crédito son tickets: el promedio saldría de más o de menos.
+        // Las ventas al crédito sí lo son, y por eso su monto entra al promedio.
         long tickets = ventas.stream().filter(v -> !SaleService.resta(v) && !"cancelled".equalsIgnoreCase(v.getStatus())).count();
         BigDecimal promedio = tickets == 0 ? BigDecimal.ZERO
-                : total.divide(BigDecimal.valueOf(tickets), 2, RoundingMode.HALF_UP);
+                : total.add(valor(r.getSalesCredit())).divide(BigDecimal.valueOf(tickets), 2, RoundingMode.HALF_UP);
 
         List<CashRegisterDtos.ShiftSale> ultimas = ventas.stream().limit(ULTIMAS)
                 .map(v -> new CashRegisterDtos.ShiftSale(v.getId(), v.getDocNumber(), v.getSaleDate(),
@@ -214,6 +215,6 @@ public class CashRegisterService {
                 u != null ? u.getId() : null, u != null ? u.getName() : null,
                 r.getOpenedAt(), r.getClosedAt(), r.getOpeningAmount(), r.getClosingAmount(),
                 r.getSalesTotal(), r.getSalesCash(), r.getSalesCard(), r.getRefunds(),
-                r.getDifference(), r.getStatus());
+                r.getDifference(), r.getStatus(), valor(r.getSalesCredit()));
     }
 }

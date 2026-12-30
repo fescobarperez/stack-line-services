@@ -26,7 +26,19 @@ public final class SaleDtos {
      */
     public record ItemRequest(Long productId, String concept, @NotNull BigDecimal quantity,
                               @NotNull BigDecimal unitPrice, BigDecimal discount,
-                              String discountSource, Long promotionId) {}
+                              String discountSource, Long promotionId,
+                              /** En cuál de sus otras unidades se vende (una caja, un quintal). Nulo = en la del producto. */
+                              @Nullable Long saleUnitId) {
+
+        @Creator
+        public ItemRequest {}
+
+        /** En la unidad del producto. */
+        public ItemRequest(Long productId, String concept, BigDecimal quantity, BigDecimal unitPrice, BigDecimal discount,
+                           String discountSource, Long promotionId) {
+            this(productId, concept, quantity, unitPrice, discount, discountSource, promotionId, null);
+        }
+    }
 
     @Serdeable
     /**
@@ -47,19 +59,21 @@ public final class SaleDtos {
                           /** Puntos de Fidelización que el cliente canjea. Cuánto valen lo decide el servidor. */
                           @Nullable Integer loyaltyPoints,
                           /** La autorización para pasar el límite de crédito; `authorizationId` es la del descuento o del proyecto. */
-                          @Nullable Long creditAuthorizationId) {
+                          @Nullable Long creditAuthorizationId,
+                          /** La autorización para vender más de lo que hay, si la caja la pide. */
+                          @Nullable Long stockAuthorizationId) {
 
         @Creator
         public Request {}
 
-        /** Sin pago dividido, puntos ni autorización de crédito. */
+        /** Sin pago dividido, puntos ni las autorizaciones de crédito y de existencia. */
         public Request(String docNumber, String docType, String series, Long relatedSaleId,
                        String reason, Long clientId, Long branchId, Long userId,
                        Long cashRegisterId, String paymentMethod, String status,
                        Boolean credit, BigDecimal discountTotal, Long authorizationId,
                        Long projectId, List<ItemRequest> items) {
             this(docNumber, docType, series, relatedSaleId, reason, clientId, branchId, userId, cashRegisterId,
-                    paymentMethod, status, credit, discountTotal, authorizationId, projectId, items, null, null, null);
+                    paymentMethod, status, credit, discountTotal, authorizationId, projectId, items, null, null, null, null);
         }
     }
 
@@ -77,7 +91,9 @@ public final class SaleDtos {
 
     @Serdeable
     public record ItemResponse(Long id, Long productId, String productName, BigDecimal quantity,
-                               BigDecimal unitPrice, BigDecimal discount, BigDecimal lineTotal) {}
+                               BigDecimal unitPrice, BigDecimal discount, BigDecimal lineTotal,
+                               /** En qué unidad se vendió y cuántas de la existencia traía. */
+                               @Nullable Long saleUnitId, @Nullable String unit, BigDecimal unitFactor) {}
 
     @Serdeable
     public record Response(Long id, String docNumber, String docType, String series,
@@ -115,7 +131,13 @@ public final class SaleDtos {
     /** El DTE de la venta, si se certificó. */
     @Serdeable
     public record TicketFel(String dteType, String series, String number, String authorization,
-                            Instant certifiedAt, String resolution) {}
+                            Instant certifiedAt, String resolution,
+                            /** autorizado · pendiente · rechazado · anulado. */
+                            String status,
+                            /** simulado · pruebas · produccion. */
+                            String mode,
+                            @Nullable String error, @Nullable String phrases,
+                            @Nullable String certifierName, @Nullable String certifierNit) {}
 
     /**
      * Todo lo que lleva el ticket, con los datos reales de la venta: empresa y
@@ -125,7 +147,7 @@ public final class SaleDtos {
     @Serdeable
     public record Ticket(Long saleId, String docType, String docNumber, Instant saleDate,
                          String companyName, String legalName, String companyNit, String companyAddress,
-                         String companyPhone, String companyEmail,
+                         String companyPhone,
                          String branchName, String cashier,
                          String clientName, String clientNit, String clientEmail,
                          List<TicketLine> lines, BigDecimal subtotal, BigDecimal discountTotal,
@@ -137,7 +159,16 @@ public final class SaleDtos {
                          /** El documento que modifica una nota de crédito o de débito, y por qué. */
                          @Nullable String relatedDocNumber, @Nullable String reason,
                          /** Los puntos de la venta, si el cliente es miembro. */
-                         @Nullable TicketLoyalty loyalty) {}
+                         @Nullable TicketLoyalty loyalty,
+                         /** Solo en una venta al crédito. */
+                         @Nullable TicketCredit onCredit) {}
+
+    /**
+     * @param dueDate   cuándo vence; nulo si se emitió sin plazo
+     * @param signature la firma el cliente: las que se hacen en la caja
+     */
+    @Serdeable
+    public record TicketCredit(@Nullable LocalDate dueDate, boolean signature) {}
 
     /**
      * @param discount lo rebajado por los puntos canjeados; ya va dentro de discountTotal

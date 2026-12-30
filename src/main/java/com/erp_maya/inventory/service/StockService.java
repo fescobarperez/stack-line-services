@@ -41,9 +41,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
- * Existencias y kardex. {@link #move} es el punto único que mueve stock.
+ * Existencias y kardex. {@link #move} es el punto único que mueve stock; la única
+ * excepción es {@link OpeningStock}, la existencia inicial de una carga del catálogo.
  *
  * Ubicaciones: el saldo vive por (producto, sucursal, ubicación, lote). La
  * ubicación nula es la bodega de la sucursal: ahí sigue operando todo lo que
@@ -138,6 +140,14 @@ public class StockService {
     }
 
     // ── Consultas ────────────────────────────────────────────────────────
+
+    /** Cuánto hay de cada uno en total; el que no tiene existencias no viene. */
+    @Transactional
+    public Map<Long, BigDecimal> totals(Collection<Long> productIds) {
+        if (productIds.isEmpty()) return Map.of();
+        return stock.totales(tenant.getCompanyId(), productIds).stream()
+                .collect(Collectors.toMap(r -> (Long) r[0], r -> (BigDecimal) r[1]));
+    }
 
     @Transactional
     public List<StockDtos.StockRow> listStock(Long branchId, Long productId) {
@@ -235,6 +245,15 @@ public class StockService {
                 .map(StockService::toMovement).toList();
     }
 
+    /** Cuánto de cada uno se puede vender en esa sucursal: lo mismo que ve la caja. El que no tiene no viene. */
+    @Transactional
+    public Map<Long, BigDecimal> sellable(Collection<Long> productIds, Long branchId) {
+        if (productIds.isEmpty()) return Map.of();
+        return stock.vendiblesPorSucursal(tenant.getCompanyId(), productIds, hoy()).stream()
+                .filter(r -> branchId.equals(r[1]))
+                .collect(Collectors.toMap(r -> (Long) r[0], r -> (BigDecimal) r[2]));
+    }
+
     /** Lo que se puede sacar de la bodega de una sucursal (ver {@link #available(Product, Branch, String, StockLocation)}). */
     @Transactional
     public BigDecimal available(Product product, Branch branch, @Nullable String code) {
@@ -293,6 +312,7 @@ public class StockService {
 
     @Transactional
     public StockDtos.Movement adjust(StockDtos.AdjustmentRequest req, @Nullable Long userId) {
+        lock(List.of(req.productId()));
         Product product = products.findByIdAndCompanyId(req.productId(), tenant.getCompanyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Producto " + req.productId() + " no encontrado"));
         Branch branch = sucursal(req.branchId());
@@ -313,8 +333,11 @@ public class StockService {
         if (inicial && req.quantity().signum() < 0) {
             throw new IllegalStateException("La existencia inicial es una entrada: la cantidad debe ser mayor que cero");
         }
+        // Con la bodega vacía se empieza de cero, al costo de la ficha: así se corrige uno mal escrito.
+        BigDecimal costo = inicial && product.getCost() != null && product.getCost().signum() > 0
+                && enBodega(product).signum() == 0 ? product.getCost() : null;
         List<StockMovement> hechos = move(product, branch, usuario(userId), "adjustment", req.quantity(),
-                "adjustment", ref, new LotRef(req.lotId(), req.batch(), req.expiry()), location);
+                "adjustment", ref, new LotRef(req.lotId(), req.batch(), req.expiry()), location, costo);
         String detalle = product.getName() + (ref == null ? "" : " · " + ref);
         if (inicial) {
             accounting.opening(PARTIDA_AJUSTE, hechos.get(0).getId(), "Existencia inicial de " + detalle, ref, hechos);
@@ -336,6 +359,7 @@ public class StockService {
         Branch branch = sucursal(req.branchId());
         StockLocation location = ubicacionDe(branch, req.locationId());
         Product product = l.getProduct();
+        lock(product);
         BigDecimal hay = fila(product, branch, location, l.getCode()).map(ProductStock::getQuantity).orElse(BigDecimal.ZERO);
         BigDecimal cantidad = req.quantity() != null ? req.quantity() : hay;
         String donde = lugar(branch, location);
@@ -384,6 +408,7 @@ public class StockService {
      */
     @Transactional
     public List<StockDtos.Movement> relocate(StockDtos.RelocationRequest req, @Nullable Long userId) {
+        lock(List.of(req.productId()));
         Product product = products.findByIdAndCompanyId(req.productId(), tenant.getCompanyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Producto " + req.productId() + " no encontrado"));
         if (!tracksStock(product)) {
@@ -534,6 +559,25 @@ public class StockService {
     // ── El punto único que mueve existencias ─────────────────────────────
 
     /**
+     * Aparta la existencia y el costo promedio de esos productos hasta que
+     * termine la transacción. Sin esto, dos movimientos a la vez leen el mismo
+     * saldo y el último en guardar borra lo que descontó el otro.
+     *
+     * Quien mueve varios productos, o mira cuánto hay antes de moverlo, lo llama
+     * primero y con todos: lo que se lee después ya no cambia, y como siempre se
+     * apartan en el mismo orden, dos operaciones no se quedan esperando entre sí.
+     */
+    @Transactional
+    public void lock(Collection<Long> productIds) {
+        List<Long> ids = productIds.stream().filter(Objects::nonNull).distinct().sorted().toList();
+        if (!ids.isEmpty()) products.lockFor(tenant.getCompanyId(), ids);
+    }
+
+    private void lock(Product product) {
+        lock(List.of(product.getId()));
+    }
+
+    /**
      * ¿Este producto lleva existencias? Un servicio —mano de obra, un anticipo
      * facturado— no tiene kardex ni bodega. `tracks_stock` llegó en la 039 pero
      * nadie lo miraba: hasta ahora vender un servicio descontaba existencias de
@@ -584,6 +628,9 @@ public class StockService {
      * Lo mismo, con un costo por unidad propio: el de una compra, o el que tenía
      * lo que ahora regresa. Ese costo cambia el promedio del producto; sin él, el
      * movimiento va al promedio de hoy y el promedio no cambia.
+     *
+     * Si todavía no hay promedio, lo que entra lo fija en el costo de la ficha: a
+     * eso se contabiliza, y vacío lo pondría la primera compra, también a lo que ya había.
      */
     @Transactional
     public List<StockMovement> move(Product product, Branch branch, @Nullable User user, String type,
@@ -592,8 +639,10 @@ public class StockService {
         if (!tracksStock(product) || qty == null || qty.signum() == 0) {
             return List.of();
         }
+        lock(product);
         BigDecimal costo = costoPropio != null ? costoPropio : AverageCost.of(product);
         if (costoPropio != null) promediar(product, qty, costoPropio);
+        else if (qty.signum() > 0 && costo != null) product.setAvgCost(costo);
         if (!product.usesLots()) {
             // Como siempre: el lote, si viene, es solo una etiqueta de la fila.
             String codigo = lot != null && lot.code() != null ? lot.code().trim() : "";
@@ -640,12 +689,19 @@ public class StockService {
         return hechos;
     }
 
-    /** Deja el promedio como queda después de mover `qty` a ese costo. Se llama antes de mover. */
+    /**
+     * Deja el promedio como queda después de mover `qty` a ese costo. Se llama antes de mover.
+     * Lo que ya había sin promedio cuenta al costo de la ficha, que es en lo que está valuado.
+     */
     private void promediar(Product product, BigDecimal qty, BigDecimal costo) {
-        BigDecimal hay = stock.findByCompanyIdAndProductId(tenant.getCompanyId(), product.getId()).stream()
+        product.setAvgCost(AverageCost.next(enBodega(product), AverageCost.of(product), qty, costo));
+    }
+
+    /** Lo que hay del producto en todas las sucursales. */
+    private BigDecimal enBodega(Product product) {
+        return stock.findByCompanyIdAndProductId(tenant.getCompanyId(), product.getId()).stream()
                 .map(ProductStock::getQuantity).filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        product.setAvgCost(AverageCost.next(hay, product.getAvgCost(), qty, costo));
     }
 
     /**
@@ -667,6 +723,7 @@ public class StockService {
         if (!tracksStock(product) || qty == null || qty.signum() <= 0) {
             return List.of();
         }
+        lock(product);
         Long companyId = tenant.getCompanyId();
         List<StockMovement> salidas = origin.refIds().isEmpty() ? List.of()
                 : movements.porReferencia(companyId, product.getId(), origin.branch().getId(),
@@ -738,7 +795,9 @@ public class StockService {
     @Transactional
     public List<StockMovement> undo(String refType, String refId, String type, @Nullable User user) {
         List<StockMovement> hechos = new ArrayList<>();
-        for (StockMovement m : movements.deReferencia(tenant.getCompanyId(), refType, refId)) {
+        List<StockMovement> originales = movements.deReferencia(tenant.getCompanyId(), refType, refId);
+        lock(originales.stream().map(m -> m.getProduct().getId()).toList());
+        for (StockMovement m : originales) {
             LotRef lote = m.getLot() == null ? null : new LotRef(m.getLot().getId(), null, null);
             List<StockMovement> vuelta = move(m.getProduct(), m.getBranch(), user, type, m.getQuantity().negate(),
                     refType, refId, lote, m.getLocation(), m.getUnitCost());
@@ -769,6 +828,7 @@ public class StockService {
         if (!tracksStock(product)) {
             throw new IllegalStateException(product.getName() + " ya no controla existencias: no se puede devolver a bodega.");
         }
+        lock(product);
         promediar(product, qty, costo);
         StockLot lote = salida.getLot();
         return post(product, salida.getBranch(), user, type, qty, salida.getRefType(), salida.getRefId(),

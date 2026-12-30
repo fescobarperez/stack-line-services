@@ -29,7 +29,7 @@ public final class ModuleCatalog {
             new Module("inventory_plus", "Inventario avanzado", "Variantes, conteo físico, transferencias, materia prima", false),
             new Module("purchases", "Compras", "Órdenes de compra y cuentas por pagar", false),
             new Module("quotes", "Cotizaciones y proyectos", "Cotizaciones, plan de cobro y proyectos", false),
-            new Module("commercial", "Comercial", "Promociones, fidelización y cuentas por cobrar", false),
+            new Module("commercial", "Comercial", "Promociones, listas de precios, fidelización y cuentas por cobrar", false),
             new Module("accounting", "Contabilidad", "Contabilidad, bancos, presupuestos y activos fijos", false),
             new Module("payroll", "Planilla", "Empleados y planilla", false),
             new Module("ai", "Asistente de IA", "Tino en el ERP y en WhatsApp", false),
@@ -39,6 +39,7 @@ public final class ModuleCatalog {
 
     /** Prefijo de ruta → módulo. Lo que no aparece aquí es de `base`. */
     private static final Map<String, String> PREFIXES = Map.ofEntries(
+            Map.entry("/api/pos", "pos"),
             Map.entry("/api/cash-points", "pos"),
             Map.entry("/api/cash-registers", "pos"),
             Map.entry("/api/credit-notes", "pos"),
@@ -53,6 +54,7 @@ public final class ModuleCatalog {
             Map.entry("/api/quote-conditions", "quotes"),
             Map.entry("/api/projects", "quotes"),
             Map.entry("/api/promotions", "commercial"),
+            Map.entry("/api/price-lists", "commercial"),
             Map.entry("/api/loyalty", "commercial"),
             Map.entry("/api/receivables", "commercial"),
             Map.entry("/api/accounting", "accounting"),

@@ -17,5 +17,7 @@ public final class ProductVariantDtos {
     @Serdeable
     public record Response(Long id, Long productId, String productName, String attributeType,
                            String attributeValue, String sku, BigDecimal price, BigDecimal cost,
-                           Integer stock, Integer minStock, Boolean active) {}
+                           Integer stock, Integer minStock, Boolean active,
+                           /** La categoría de su producto. */
+                           String categoryName) {}
 }

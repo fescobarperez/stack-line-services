@@ -10,6 +10,9 @@ import com.erp_maya.pos.domain.SaleItem;
 import org.junit.jupiter.api.Test;
 
 import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.function.UnaryOperator;
 
@@ -23,6 +26,8 @@ class SaleDiscountPolicyTest {
     private final Sale venta = new Sale();
     private AuthorizationGate.Operacion pedida;
     private ApplyRequest carrito;
+    /** Los precios de la ficha, por renglón. Los que no están cuestan lo que mandó la caja. */
+    private final Map<Integer, String> enLaFicha = new HashMap<>();
 
     SaleDiscountPolicyTest() {
         Branch b = new Branch();
@@ -92,6 +97,40 @@ class SaleDiscountPolicyTest {
         assertEquals(new BigDecimal("3"), carrito.items().get(0).quantity());
     }
 
+    /** Cambiar el precio en la petición no se salta la autorización. */
+    @Test
+    void unPrecioMasBajoQueElDeLaFichaEsDescuento() {
+        renglon(1L, "6.50", "10", "0", null);
+        renglon(2L, "100", "1", "0", null);
+        enLaFicha.put(0, "10.00");
+        assertEquals("Un descuento de Q 35.00 (17.5 %) requiere autorización de Supervisor.",
+                assertThrows(IllegalStateException.class, () -> revisar("0", null)).getMessage());
+        assertEquals(5L, revisar("15", 5L));
+        assertEquals(new BigDecimal("50.00"), pedida.monto(), "se suma al de la venta");
+        assertEquals(new BigDecimal("25.000"), pedida.porcentaje(), "sobre lo que debía costar: Q 200");
+    }
+
+    @Test
+    void unPrecioMasAltoSeRechazaSalvoEnNotaDeDebito() {
+        renglon(1L, "6.50", "12", "0", null);
+        enLaFicha.put(0, "5.9");
+        assertEquals("El precio de Producto 1 es Q 5.90, no Q 6.50. Actualiza los precios de la venta antes de cobrar.",
+                assertThrows(IllegalStateException.class, () -> revisar("0", 5L)).getMessage());
+        venta.setDocType("NDEB");
+        assertNull(revisar("0", null));
+    }
+
+    /** La promoción de la libra no cubre un descuento puesto en el quintal. */
+    @Test
+    void otraUnidadDelMismoProductoEsOtroRenglon() {
+        renglon(1L, "100", "1", "20", 9L);
+        renglon(1L, "500", "1", "50", 9L);
+        venta.getItems().get(1).setSaleUnitId(7L);
+        revisar("0", 5L);
+        assertEquals(new BigDecimal("50.00"), pedida.monto());
+        assertEquals(List.of(1L, 1L), carrito.items().stream().map(i -> i.productId()).toList());
+    }
+
     private void renglon(Long producto, String precio, String cantidad, String descuento, Long promocion) {
         SaleItem i = new SaleItem();
         if (producto != null) {
@@ -116,11 +155,23 @@ class SaleDiscountPolicyTest {
             }
         };
         PromotionEngineService motor = new PromotionEngineService(null, null, null, null) {
-            @Override public Map<Long, BigDecimal> maximoPorProducto(ApplyRequest req) {
+            /** Q 20 para el producto 1 en su unidad; nada para lo demás. */
+            @Override public List<BigDecimal> maximoPorRenglon(ApplyRequest req) {
                 carrito = req;
-                return Map.of(1L, new BigDecimal("20"));
+                return req.items().stream().map(i -> i.productId() == 1L && i.saleUnitId() == null
+                        ? new BigDecimal("20") : BigDecimal.ZERO).toList();
             }
         };
-        return new SaleDiscountPolicy(gate, motor).revisar(venta, new BigDecimal(sobreElTotal), auth);
+        SalePrices precios = new SalePrices(null, null) {
+            @Override public List<BigDecimal> de(Sale v) {
+                List<BigDecimal> out = new ArrayList<>();
+                for (int k = 0; k < v.getItems().size(); k++) {
+                    SaleItem i = v.getItems().get(k);
+                    out.add(i.getProduct() == null ? null : enLaFicha.containsKey(k) ? new BigDecimal(enLaFicha.get(k)) : i.getUnitPrice());
+                }
+                return out;
+            }
+        };
+        return new SaleDiscountPolicy(gate, motor, precios).revisar(venta, new BigDecimal(sobreElTotal), auth);
     }
 }

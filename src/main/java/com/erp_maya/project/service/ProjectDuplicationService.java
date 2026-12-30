@@ -234,6 +234,7 @@ public class ProjectDuplicationService {
             copia.setSubtotal(fuente.getSubtotal());
             copia.setTax(fuente.getTax());
             copia.setTaxRate(fuente.getTaxRate());
+            copia.setPricesIncludeTax(fuente.isPricesIncludeTax());
             copia.setTotal(fuente.getTotal());
             copia.setProfitCalcType(fuente.getProfitCalcType());
             copia.setProfitValue(fuente.getProfitValue());

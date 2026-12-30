@@ -1,5 +1,6 @@
 package com.erp_maya.pos.domain;
 
+import com.erp_maya.catalog.domain.Product;
 import com.erp_maya.company.domain.Branch;
 import com.erp_maya.partner.domain.Client;
 import com.erp_maya.security.domain.User;
@@ -23,7 +24,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /** Encabezado de la venta/factura. Sus renglones van en {@link SaleItem}. */
 @Entity
@@ -170,6 +174,17 @@ public class Sale {
     }
 
     public List<SalePayment> getPayments() { return payments; }
+
+    /** Lo que movió de la existencia, por producto: dos renglones del mismo (una caja y tres piezas) van juntos. */
+    public Map<Product, BigDecimal> stockByProduct() {
+        Map<Product, BigDecimal> out = new LinkedHashMap<>();
+        Map<Long, Product> vistos = new HashMap<>();
+        for (SaleItem i : items) {
+            Product p = i.getProduct();
+            if (p != null) out.merge(vistos.computeIfAbsent(p.getId(), id -> p), i.getStockQuantity(), BigDecimal::add);
+        }
+        return out;
+    }
 
     public void addItem(SaleItem item) {
         item.setSale(this);

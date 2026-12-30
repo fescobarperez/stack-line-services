@@ -43,8 +43,25 @@ public record ProductResponse(
         Integer expiryCriticalDays,
         Integer expiryWarningDays,
         /** Es una vacuna: pasa sola al carnet del paciente. */
-        boolean vaccine
+        boolean vaccine,
+        String brand,
+        /** Los de la unidad del producto; los de cada otra unidad van en ella. */
+        List<String> barcodes,
+        /** De cuánto en cuánto se vende: 1 = solo enteros. */
+        BigDecimal sellStep,
+        /** Lo que hay en todas las sucursales. */
+        BigDecimal stock,
+        /** Las otras unidades en que se vende, también las que ya no ({@code active} falso). */
+        List<SaleUnit> saleUnits,
+        /** Precios por volumen en la unidad del producto, de menor a mayor cantidad. */
+        List<ProductRequest.VolumePrice> volumePrices
 ) {
+
+    /** @param price nulo = el precio del producto por lo que trae ({@code factor}) */
+    @Serdeable
+    public record SaleUnit(Long id, String name, BigDecimal factor, BigDecimal price, BigDecimal sellStep,
+                           boolean preferred, boolean active, List<String> barcodes,
+                           List<ProductRequest.VolumePrice> volumePrices) {}
 
     @Serdeable
     public record SupplierCostResponse(Long supplierId, String supplierName,

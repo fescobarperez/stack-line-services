@@ -14,11 +14,18 @@ public final class FelSettingsDtos {
      * manejan en la consola.
      */
     @Serdeable
-    public record Response(String provider, @Nullable String providerName, @Nullable String environment) {}
+    public record Response(String provider, @Nullable String providerName, @Nullable String environment,
+                           /** Cómo salen las facturas: simulado · pruebas · produccion. */
+                           String mode,
+                           /** Con qué datos se emite; nulos si se simula. */
+                           @Nullable String issuerNit, @Nullable String issuerName, @Nullable String establishment,
+                           @Nullable String phrases) {}
 
-    /** Resultado de la prueba de conexión: nunca lanza, siempre informa. */
+    /** Resultado de la prueba de conexión: nunca lanza, siempre informa. {@code issuerName}: el que la SAT tiene para la cuenta. */
     @Serdeable
-    public record TestResult(Boolean ok, String message) {}
+    public record TestResult(Boolean ok, String message, @Nullable String issuerName) {
+        public TestResult(Boolean ok, String message) { this(ok, message, null); }
+    }
 
     /**
      * Resultado de consultar un NIT. Siempre 200: no encontrarlo o no tener

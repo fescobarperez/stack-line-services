@@ -324,6 +324,7 @@ public class QuoteChangeRequestService {
                 positiva(cantidad, s);
                 if (existente != null) {
                     existente.quantity = existente.quantity.add(cantidad);
+                    existente.unitPrice = null;
                 } else {
                     if (s.getProductId() == null) {
                         throw new IllegalStateException("Para agregar «" + s.getProductName()
@@ -331,7 +332,7 @@ public class QuoteChangeRequestService {
                     }
                     Product p = products.findByIdAndCompanyId(s.getProductId(), companyId)
                             .orElseThrow(() -> new ResourceNotFoundException("Producto " + s.getProductId() + " no encontrado"));
-                    lineas.add(new Linea(null, p.getId(), p.getName(), cantidad, p.getPrice(), BigDecimal.ZERO, p.getUnit()));
+                    lineas.add(new Linea(null, p.getId(), p.getName(), cantidad, null, BigDecimal.ZERO, p.getUnit()));
                 }
                 return true;
             }
@@ -344,6 +345,7 @@ public class QuoteChangeRequestService {
                 if (existente == null) throw new IllegalStateException("«" + s.getProductName() + "» no está en la cotización");
                 positiva(cantidad, s);
                 existente.quantity = cantidad;
+                existente.unitPrice = null;
                 return true;
             }
             case "descuento" -> {
@@ -465,7 +467,8 @@ public class QuoteChangeRequestService {
         final Long productId;
         final String description;
         BigDecimal quantity;
-        final BigDecimal unitPrice;
+        /** Nulo = que lo ponga la cotización: con otra cantidad puede tocarle otro precio. */
+        BigDecimal unitPrice;
         BigDecimal discount;
         final String uom;
 

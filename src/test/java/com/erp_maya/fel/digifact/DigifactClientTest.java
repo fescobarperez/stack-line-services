@@ -126,6 +126,16 @@ class DigifactClientTest {
     }
 
     @Test
+    void laCuentaDeUnNitGenericoConsultaConEseNit() {
+        // Así son las cuentas de pruebas: el NIT es de Digifact, no de la empresa.
+        cliente.consultarNit(new DigifactClient.Credenciales(
+                cred.url(), "4465394-8", "GT.000005888492.USER_TEST", "clave-secreta"), "44653948");
+        assertTrue(logins.get(0).contains("\"Username\":\"GT.000005888492.USER_TEST\""), logins.get(0));
+        assertTrue(consultas.get(0).contains("TAXID=000005888492"), consultas.get(0));
+        assertTrue(consultas.get(0).contains("USERNAME=USER_TEST"), consultas.get(0));
+    }
+
+    @Test
     void sinServidorAvisaQueNoHayConexion() {
         servidor.stop(0);
         DigifactClient.DigifactException e = assertThrows(DigifactClient.DigifactException.class,

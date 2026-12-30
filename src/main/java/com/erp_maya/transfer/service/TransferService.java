@@ -88,6 +88,7 @@ public class TransferService {
         if (!"draft".equals(tr.getStatus())) {
             throw new IllegalStateException("Solo se puede despachar un traslado en borrador.");
         }
+        apartar(tr);
         for (TransferItem item : tr.getItems()) {
             stockService.applyMovement(item.getProduct(), tr.getFromBranch(), null, "transfer",
                     item.getQuantity().negate(), "transfer", tr.getDocNumber(), "");
@@ -103,6 +104,7 @@ public class TransferService {
         if (!"in_transit".equals(tr.getStatus())) {
             throw new IllegalStateException("Solo se puede recibir un traslado en tránsito.");
         }
+        apartar(tr);
         for (TransferItem item : tr.getItems()) {
             // Entra a destino con los mismos lotes que salieron de origen: el
             // vencimiento viaja con el lote.
@@ -113,6 +115,10 @@ public class TransferService {
         }
         tr.setStatus("completed");
         return toResponse(transfers.update(tr));
+    }
+
+    private void apartar(Transfer tr) {
+        stockService.lock(tr.getItems().stream().map(i -> i.getProduct().getId()).toList());
     }
 
     private Transfer find(Long id) {

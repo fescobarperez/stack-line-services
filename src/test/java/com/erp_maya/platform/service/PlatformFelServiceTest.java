@@ -9,11 +9,13 @@ import com.erp_maya.fel.domain.FelCertifier;
 import com.erp_maya.fel.dto.FelSettingsDtos;
 import com.erp_maya.fel.repository.CompanyFelSettingsRepository;
 import com.erp_maya.fel.repository.FelCertifierRepository;
+import com.erp_maya.fel.repository.FelDocumentRepository;
 import com.erp_maya.fel.service.FelSettingsService;
 import com.erp_maya.platform.controller.PlatformFelController;
 import com.erp_maya.platform.dto.PlatformFelDtos.CertifierIn;
 import com.erp_maya.platform.dto.PlatformFelDtos.CompanyFelIn;
 import com.erp_maya.platform.dto.PlatformFelDtos.CompanyFelView;
+import com.erp_maya.platform.dto.PlatformFelDtos.Issuer;
 import com.erp_maya.platform.security.PlatformException;
 import com.erp_maya.platform.security.PlatformForbiddenException;
 import com.erp_maya.settings.repository.CompanySettingRepository;
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -50,6 +53,7 @@ class PlatformFelServiceTest {
     private final Map<Long, CompanyFelSettings> asignaciones = new HashMap<>();
     private final Map<Long, Company> empresas = new HashMap<>();
     private final Set<Long> conFel = Set.of(1L, 3L);
+    private long porSalir;
     private FelSettingsService ajustes;
     private PlatformFelService servicio;
 
@@ -60,6 +64,63 @@ class PlatformFelServiceTest {
         empresa(2L, "Abarrotería", "active", null);
         empresa(3L, "Cerrada", "cancelled", "576937K");
         servicio = servicio(new CredentialCipher("clave-de-prueba-de-mas-de-32-caracteres"));
+    }
+
+    // ── Certificar de verdad ──
+
+    @Test
+    void paraCertificarTieneQueEstarTodo() {
+        assertEquals("simulado", ajustes.modo(1L));
+        PlatformException e = assertThrows(PlatformException.class, () -> servicio.save(1L,
+                new CompanyFelIn(1L, "pruebas", null, null, true, new Issuer(null, null, null, null, null, null, null, null, null, null)), "Ana"));
+        assertEquals(Set.of("username", "password", "issuer.name", "issuer.isrPhrase", "issuer.establishmentCode", "issuer.establishmentName",
+                "issuer.address", "issuer.postalCode", "issuer.municipality", "issuer.department"), e.getFields().keySet());
+
+        CompanyFelView v = servicio.save(1L, new CompanyFelIn(1L, "pruebas", "USER_TEST", "clave", true, emisor()), "Ana");
+        assertTrue(v.certify());
+        assertEquals("Zapatería, S. A.", v.issuer().name());
+        assertEquals("pruebas", ajustes.modo(1L));
+        assertEquals("Sujeto a retención definitiva ISR", ajustes.get().phrases());
+        assertEquals("2 · Tienda", ajustes.get().establishment());
+
+        // La consola anterior no manda nada de esto: no lo borra ni la apaga.
+        assertTrue(servicio.save(1L, digifact("pruebas", "USER_TEST", null), "Ana").certify());
+        assertEquals("Guatemala", servicio.get(1L).issuer().department());
+
+        assertFalse(servicio.save(1L, new CompanyFelIn(1L, "pruebas", "USER_TEST", null, false, null), "Ana").certify());
+        assertEquals("simulado", ajustes.modo(1L));
+    }
+
+    @Test
+    void losDatosDelEmisorSeRevisanPorCampo() {
+        Issuer malo = new Issuer("x".repeat(101), 3, false, 0, "y".repeat(101), "z".repeat(101), "123", "m".repeat(51), "d".repeat(51), new BigDecimal("-1"));
+        assertEquals(Set.of("issuer.name", "issuer.isrPhrase", "issuer.establishmentCode", "issuer.establishmentName", "issuer.address",
+                        "issuer.postalCode", "issuer.municipality", "issuer.department", "issuer.finalConsumerMax"),
+                assertThrows(PlatformException.class, () -> servicio.save(1L, new CompanyFelIn(1L, "pruebas", "U", "c", null, malo), "Ana"))
+                        .getFields().keySet());
+    }
+
+    @Test
+    void enProduccionLaCuentaEsDelNitDeLaEmpresa() {
+        PlatformException e = assertThrows(PlatformException.class, () -> servicio.save(1L,
+                new CompanyFelIn(1L, "produccion", "GT.000005888492.USUARIO", "clave", true, emisor()), "Ana"));
+        assertTrue(e.getFields().get("username").contains("5888492"));
+        assertTrue(servicio.save(1L, new CompanyFelIn(1L, "produccion", "USUARIO", "clave", true, emisor()), "Ana").certify());
+    }
+
+    @Test
+    void conFacturasPorSalirNoSeCambiaDeCuenta() {
+        servicio.save(1L, new CompanyFelIn(1L, "pruebas", "USER_TEST", "clave", true, emisor()), "Ana");
+        porSalir = 2;
+        assertEquals("FEL_PENDING", assertThrows(PlatformException.class,
+                () -> servicio.save(1L, digifact("produccion", "USUARIO", "clave"), "Ana")).getCode());
+        asignaciones.get(1L).setEnvironment("pruebas");
+        // Corregir la misma cuenta sí: puede ser justo lo que las tiene detenidas.
+        servicio.save(1L, digifact("pruebas", "USER_TEST", "nueva"), "Ana");
+    }
+
+    private static Issuer emisor() {
+        return new Issuer(" Zapatería, S. A. ", 2, false, 2, "Tienda", "CIUDAD", "01010", "Guatemala", "Guatemala", null);
     }
 
     // ── Registro ──
@@ -103,7 +164,7 @@ class PlatformFelServiceTest {
         assertEquals("Digifact GT", servicio.update(1L, new CertifierIn(null, " Digifact GT ", null, null, null), "Ana").name());
         assertEquals(PRUEBAS, certificadores.get(0).getTestUrl());
 
-        servicio.save(1L, new CompanyFelIn(null, null, null, null), "Ana");
+        servicio.save(1L, new CompanyFelIn(null, null, null, null, null, null), "Ana");
         assertFalse(servicio.update(1L, apagar, "Ana").active());
         assertTrue(assertThrows(PlatformException.class, () -> servicio.save(1L, digifact("pruebas", "U", "c"), "Ana"))
                 .getFields().containsKey("certifierId"), "uno inactivo no se asigna");
@@ -159,7 +220,7 @@ class PlatformFelServiceTest {
     @Test
     void quitarloBorraSusCredenciales() {
         servicio.save(1L, digifact("produccion", "USER_PROD", "clave"), "Ana");
-        CompanyFelView v = servicio.save(1L, new CompanyFelIn(null, "produccion", "USER_PROD", "clave"), "Luis");
+        CompanyFelView v = servicio.save(1L, new CompanyFelIn(null, "produccion", "USER_PROD", "clave", null, null), "Luis");
         assertNull(v.certifier());
         assertNull(v.username());
         assertFalse(v.hasPassword());
@@ -169,7 +230,7 @@ class PlatformFelServiceTest {
         assertTrue(ajustes.credenciales(1L).isEmpty());
 
         // Quitárselo a quien no tiene no deja rastro.
-        servicio.save(2L, new CompanyFelIn(null, null, null, null), "Luis");
+        servicio.save(2L, new CompanyFelIn(null, null, null, null, null, null), "Luis");
         assertFalse(asignaciones.containsKey(2L));
     }
 
@@ -191,7 +252,7 @@ class PlatformFelServiceTest {
     @Test
     void losDatosMalosSeDicenPorCampo() {
         PlatformException e = assertThrows(PlatformException.class, () -> servicio.save(1L,
-                new CompanyFelIn(99L, "sandbox", "u".repeat(121), "c".repeat(121)), "Ana"));
+                new CompanyFelIn(99L, "sandbox", "u".repeat(121), "c".repeat(121), null, null), "Ana"));
         assertEquals(Set.of("certifierId", "environment", "username", "password"), e.getFields().keySet());
         assertTrue(asignaciones.isEmpty());
         assertEquals("NOT_FOUND", assertThrows(PlatformException.class, () -> servicio.get(99L)).getCode());
@@ -221,13 +282,22 @@ class PlatformFelServiceTest {
         assertFalse(servicio.get(2L).issuerNitValid(), "el dígito verificador no cuadra");
     }
 
+    @Test
+    void unaCuentaConSuPropioNitNoDependeDelDeLaEmpresa() {
+        empresas.get(2L).setNit("4465394-1");
+        CompanyFelView v = servicio.save(2L, digifact("pruebas", "GT.000005888492.USER_TEST", "clave"), "Ana");
+        assertEquals("5888492", v.issuerNit());
+        assertTrue(v.issuerNitValid());
+        assertEquals("5888492", ajustes.credenciales(2L).orElseThrow().nitEmisor());
+    }
+
     // ── Lo que ve la empresa y quién puede ──
 
     @Test
     void laEmpresaVeCualTienePeroNoSusCredenciales() {
-        assertEquals(new FelSettingsDtos.Response("simulado", null, null), ajustes.get());
+        assertEquals(new FelSettingsDtos.Response("simulado", null, null, "simulado", null, null, null, null), ajustes.get());
         servicio.save(1L, digifact("pruebas", "USER_TEST", "clave"), "Ana");
-        assertEquals(new FelSettingsDtos.Response("digifact", "Digifact", "pruebas"), ajustes.get());
+        assertEquals(new FelSettingsDtos.Response("digifact", "Digifact", "pruebas", "simulado", null, null, null, null), ajustes.get());
         assertFalse(ajustes.get().toString().contains("USER_TEST"));
     }
 
@@ -250,7 +320,7 @@ class PlatformFelServiceTest {
     }
 
     private static CompanyFelIn digifact(String ambiente, String usuario, String clave) {
-        return new CompanyFelIn(1L, ambiente, usuario, clave);
+        return new CompanyFelIn(1L, ambiente, usuario, clave, null, null);
     }
 
     private static CertifierIn alta(String code, String url) {
@@ -308,7 +378,8 @@ class PlatformFelServiceTest {
                 return conFel.contains(companyId) ? List.of("base", "fel") : List.of("base");
             }
         };
-        return new PlatformFelService(repoCert, repoAsig, repoEmp, planes, ajustes, cifrado);
+        FelDocumentRepository repoDte = doble(FelDocumentRepository.class, Map.of("countByCompanyIdAndStatusIn", a -> porSalir));
+        return new PlatformFelService(repoCert, repoAsig, repoEmp, planes, ajustes, cifrado, repoDte);
     }
 
     @SuppressWarnings("unchecked")

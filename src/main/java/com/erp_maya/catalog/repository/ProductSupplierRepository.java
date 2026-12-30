@@ -12,6 +12,9 @@ public interface ProductSupplierRepository extends JpaRepository<ProductSupplier
 
     List<ProductSupplier> findByCompanyIdAndProductIdOrderByPreferredDesc(Long companyId, Long productId);
 
+    /** Los de varios productos a la vez, para una página del catálogo. */
+    List<ProductSupplier> findByCompanyIdAndProductIdInOrderByPreferredDesc(Long companyId, java.util.Collection<Long> productIds);
+
     Optional<ProductSupplier> findByCompanyIdAndProductIdAndSupplierId(Long companyId, Long productId, Long supplierId);
 
     /** Todas las relaciones de la empresa: base del ranking de proveedores. */

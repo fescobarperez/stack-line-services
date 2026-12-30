@@ -88,7 +88,7 @@ public class QuoteTemplateService {
 
         QuoteItem item = new QuoteItem();
         item.setProduct(producto);
-        llenar(item, t, producto, r, cantidad, req.preset());
+        llenar(quote, item, t, producto, r, cantidad, req.preset());
         quote.addItem(item);
         // La línea necesita id para estampar sus materiales y cargos.
         quotes.flush();
@@ -116,7 +116,7 @@ public class QuoteTemplateService {
 
         limpiar(item, companyId);
         item.setProduct(producto);
-        llenar(item, t, producto, r, cantidad, req.preset());
+        llenar(quote, item, t, producto, r, cantidad, req.preset());
         desglosar(quote, item, t, r, cantidad, companyId);
 
         history.save(new QuoteHistory(companyId, quoteId, "Línea recalculada con plantilla: " + r.description(), actor));
@@ -142,16 +142,17 @@ public class QuoteTemplateService {
     }
 
     /** La línea: costo de materia prima como precio base, medidas y la configuración para recalcular. */
-    void llenar(QuoteItem item, ProductTemplate t, Product producto, TemplateCalculator.Result r,
+    void llenar(Quote quote, QuoteItem item, ProductTemplate t, Product producto, TemplateCalculator.Result r,
                 BigDecimal cantidad, String preset) {
         String desc = r.description();
         item.setItemName(desc.length() > 200 ? desc.substring(0, 199) + "…" : desc);
         item.setDescription(desc);
         item.setUom(producto.getUnit() == null || producto.getUnit().isBlank() ? "unid" : producto.getUnit());
         item.setQuantity(cantidad);
-        item.setUnitPrice(r.materialsCost());
+        BigDecimal precio = quoteCharges.costoComoPrecio(r.materialsCost(), quote);
+        item.setUnitPrice(precio);
         item.setDiscount(BigDecimal.ZERO);
-        item.setLineTotal(r.materialsCost().multiply(cantidad).setScale(2, RoundingMode.HALF_UP));
+        item.setLineTotal(precio.multiply(cantidad).setScale(2, RoundingMode.HALF_UP));
         // Medidas con los nombres de siempre; la de catálogo igual, para que no
         // se lea como «medida especial».
         item.setWidth(r.params().get("ancho"));

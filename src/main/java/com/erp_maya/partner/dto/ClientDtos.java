@@ -22,12 +22,15 @@ public final class ClientDtos {
      *
      * @param notes     vacío las borra; nulo las conserva
      * @param birthDate AAAA-MM-DD; vacío la borra, nulo la conserva
+     * @param priceListId la lista de precios; 0 la quita, nulo la conserva. Cambiarla pide permiso en Listas de precios:
+     *                    es un descuento en todo lo que compre
      */
     @Serdeable
     public record Request(@NotBlank String name, String nit, String clientType, String address,
                           String phone, String email, BigDecimal creditLimit, Integer paymentTerms,
                           BigDecimal openingBalance, String status,
-                          @Nullable @Size(max = 2000) String notes, @Nullable String birthDate) {
+                          @Nullable @Size(max = 2000) String notes, @Nullable String birthDate,
+                          @Nullable Long priceListId) {
 
         @Creator
         public Request {}
@@ -36,7 +39,15 @@ public final class ClientDtos {
         public Request(String name, String nit, String clientType, String address, String phone, String email,
                        BigDecimal creditLimit, Integer paymentTerms, BigDecimal openingBalance, String status) {
             this(name, nit, clientType, address, phone, email, creditLimit, paymentTerms, openingBalance, status,
-                    null, null);
+                    null, null, null);
+        }
+
+        /** Sin tocar la lista de precios. */
+        public Request(String name, String nit, String clientType, String address, String phone, String email,
+                       BigDecimal creditLimit, Integer paymentTerms, BigDecimal openingBalance, String status,
+                       String notes, String birthDate) {
+            this(name, nit, clientType, address, phone, email, creditLimit, paymentTerms, openingBalance, status,
+                    notes, birthDate, null);
         }
     }
 
@@ -45,5 +56,10 @@ public final class ClientDtos {
     public record Response(Long id, String name, String nit, String clientType, String address,
                            String phone, String email, BigDecimal creditLimit, Integer paymentTerms,
                            BigDecimal balance, BigDecimal openingBalance, String status,
-                           @Nullable String notes, @Nullable LocalDate birthDate, @Nullable Instant createdAt) {}
+                           @Nullable String notes, @Nullable LocalDate birthDate, @Nullable Instant createdAt,
+                           @Nullable PriceListRef priceList) {}
+
+    /** @param applies falso si está desactivada o si el plan ya no incluye las listas: paga el precio público */
+    @Serdeable
+    public record PriceListRef(Long id, String name, boolean applies) {}
 }

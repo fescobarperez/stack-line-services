@@ -228,6 +228,8 @@ public class QuotePdfService {
         BigDecimal subtotal = r != null && r.adjustedBase() != null ? r.adjustedBase() : q.getSubtotal();
         BigDecimal iva = r != null && r.tax() != null ? r.tax() : q.getTax();
         BigDecimal total = r != null && r.total() != null ? r.total() : q.getTotal();
+        // Con el IVA dentro, las líneas suman el total: el subtotal lo dice para que nadie las sume contra él.
+        String etiquetaSubtotal = q.isPricesIncludeTax() ? "Subtotal sin IVA" : "Subtotal";
         BigDecimal tasa = q.getTaxRate() != null ? q.getTaxRate() : (r != null ? r.taxRate() : null);
 
         boolean preliminar = esPreliminar(q);
@@ -379,7 +381,7 @@ public class QuotePdfService {
                 </td>
                 <td style="width:210px">
                   <table class="totales">
-                    <tr><td>Subtotal</td><td class="v">%s</td></tr>
+                    <tr><td>%s</td><td class="v">%s</td></tr>
                     <tr><td>IVA (%s%%)</td><td class="v">%s</td></tr>
                   </table>
                   <table class="final" style="margin-top:7px"><tr>
@@ -448,7 +450,7 @@ public class QuotePdfService {
                 // notas
                 br(notas),
                 // totales
-                dinero(subtotal), num(tasa), dinero(iva), dinero(total),
+                etiquetaSubtotal, dinero(subtotal), num(tasa), dinero(iva), dinero(total),
                 // plan de pago y condiciones comerciales
                 planDePagoHtml(plan, total),
                 condicionesComerciales(q, condiciones),
@@ -582,7 +584,8 @@ public class QuotePdfService {
             BigDecimal descuento = cero(i.getDiscount());
             // Lo que paga el cliente por la línea: su precio (el especial que
             // puso el asesor o el del catálogo) más su parte de la ganancia,
-            // el ajuste y el redondeo, para que las líneas sumen el subtotal.
+            // el ajuste y el redondeo, para que las líneas sumen el subtotal (o el
+            // total, si los precios llevan el IVA).
             BigDecimal totalLinea = totales.getOrDefault(i.getId(), cero(i.getLineTotal()));
             BigDecimal unitario = cantidad.signum() > 0
                     ? totalLinea.divide(cantidad, 2, RoundingMode.HALF_UP) : totalLinea;
@@ -677,7 +680,7 @@ public class QuotePdfService {
         BigDecimal lineas = q.getItems().stream().map(i -> cero(i.getLineTotal())).reduce(BigDecimal.ZERO, BigDecimal::add);
         if (r == null || r.adjustedBase() == null || lineas.signum() <= 0) return out;
         BigDecimal cargos = cero(r.otherCharges()).add(cero(r.operatingExpenses()));
-        BigDecimal objetivo = r.adjustedBase().subtract(cargos);
+        BigDecimal objetivo = (q.isPricesIncludeTax() ? r.total() : r.adjustedBase()).subtract(cargos);
         if (objetivo.signum() <= 0) return out;
         BigDecimal acumulado = BigDecimal.ZERO;
         List<QuoteItem> items = q.getItems();

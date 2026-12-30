@@ -53,6 +53,12 @@ public class Product {
     @Column(name = "purchase_factor", nullable = false)
     private BigDecimal purchaseFactor = BigDecimal.ONE;
 
+    /** De cuánto en cuánto se vende: 1 = solo enteros (un martillo), 0.5 = medios metros de cable. */
+    @Column(name = "sell_step", nullable = false)
+    private BigDecimal sellStep = BigDecimal.ONE;
+
+    private String brand;
+
     @Column(name = "min_stock")
     private BigDecimal minStock;
 
@@ -155,6 +161,12 @@ public class Product {
     public BigDecimal purchaseFactorOrOne() {
         return purchaseFactor != null && purchaseFactor.signum() > 0 ? purchaseFactor : BigDecimal.ONE;
     }
+
+    public BigDecimal getSellStep() { return sellStep; }
+    public void setSellStep(BigDecimal sellStep) { this.sellStep = sellStep; }
+
+    public String getBrand() { return brand; }
+    public void setBrand(String brand) { this.brand = brand; }
 
     public String getUnit() { return unit; }
     public void setUnit(String unit) { this.unit = unit; }

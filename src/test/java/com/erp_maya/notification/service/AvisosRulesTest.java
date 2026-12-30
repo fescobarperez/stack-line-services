@@ -64,6 +64,7 @@ class AvisosRulesTest {
         assertTrue(AvisosRules.toca("fel_pending", SIN_AJUSTES, Set.of("fel|ver"), TODO));
         assertTrue(AvisosRules.toca("fel_pending", SIN_AJUSTES, Set.of("billing|ver"), TODO));
         assertFalse(AvisosRules.toca("fel_pending", SIN_AJUSTES, Set.of("pos|ver"), TODO));
+        assertTrue(AvisosRules.toca("fel_rejected", SIN_AJUSTES, Set.of("billing|ver"), TODO));
     }
 
     @Test

@@ -37,6 +37,18 @@ public final class NitGuatemala {
         return digitoVerificador(v.substring(0, v.length() - 1)) == v.charAt(v.length() - 1);
     }
 
+    /** Un DPI (CUI) de 13 dígitos cuyo verificador cuadra. La SAT lo admite en lugar del NIT. */
+    public static boolean esDpi(String valor) {
+        String v = normalizar(valor);
+        if (!v.matches("\\d{13}")) return false;
+        int departamento = Integer.parseInt(v.substring(9, 11));
+        int municipio = Integer.parseInt(v.substring(11, 13));
+        if (departamento < 1 || departamento > 22 || municipio < 1) return false;
+        int suma = 0;
+        for (int i = 0; i < 8; i++) suma += Character.digit(v.charAt(i), 10) * (i + 2);
+        return suma % 11 == Character.digit(v.charAt(8), 10);
+    }
+
     static char digitoVerificador(String base) {
         int suma = 0;
         int peso = 2;

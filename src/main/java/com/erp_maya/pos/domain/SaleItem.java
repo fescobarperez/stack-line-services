@@ -39,6 +39,22 @@ public class SaleItem {
     @Column(name = "unit_price", nullable = false)
     private BigDecimal unitPrice;
 
+    /** La unidad en que se vendió. Nulo = en la del producto. */
+    @Column(name = "sale_unit_id")
+    private Long saleUnitId;
+
+    /** Su nombre el día de la venta: cambiar la ficha después no cambia lo vendido. */
+    @Column(name = "unit_name")
+    private String unitName;
+
+    /** Cuántas unidades de la existencia traía ese día. */
+    @Column(name = "unit_factor", nullable = false)
+    private BigDecimal unitFactor = BigDecimal.ONE;
+
+    /** Lo que movió de la existencia. Nulo = lo mismo que `quantity` (lo vendido antes de la 145). */
+    @Column(name = "stock_quantity")
+    private BigDecimal stockQuantity;
+
     private BigDecimal discount = BigDecimal.ZERO;
 
     /**
@@ -86,6 +102,23 @@ public class SaleItem {
 
     public BigDecimal getQuantity() { return quantity; }
     public void setQuantity(BigDecimal quantity) { this.quantity = quantity; }
+
+    public Long getSaleUnitId() { return saleUnitId; }
+    public void setSaleUnitId(Long saleUnitId) { this.saleUnitId = saleUnitId; }
+
+    public String getUnitName() { return unitName; }
+    public void setUnitName(String unitName) { this.unitName = unitName; }
+
+    public BigDecimal getUnitFactor() { return unitFactor; }
+    public void setUnitFactor(BigDecimal unitFactor) { this.unitFactor = unitFactor; }
+
+    public BigDecimal getStockQuantity() { return stockQuantity != null ? stockQuantity : quantity; }
+    public void setStockQuantity(BigDecimal stockQuantity) { this.stockQuantity = stockQuantity; }
+
+    /** Cómo se dice en el ticket: «2 Quintal». Nulo en un renglón sin producto. */
+    public String unitLabel() {
+        return unitName != null ? unitName : product != null ? product.getUnit() : null;
+    }
 
     public BigDecimal getUnitPrice() { return unitPrice; }
     public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = unitPrice; }

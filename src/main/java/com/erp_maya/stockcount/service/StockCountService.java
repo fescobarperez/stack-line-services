@@ -161,6 +161,7 @@ public class StockCountService {
         }
         User user = userId == null ? null : users.findByIdAndCompanyId(userId, tenant.getCompanyId()).orElse(null);
         List<StockMovement> ajustes = new ArrayList<>();
+        stockService.lock(count.getItems().stream().filter(i -> i.getProduct() != null).map(i -> i.getProduct().getId()).toList());
         for (StockCountItem item : count.getItems()) {
             BigDecimal diff = item.getDifference();
             // El conteo es por producto: un faltante sale de los lotes que vencen

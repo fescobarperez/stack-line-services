@@ -153,6 +153,7 @@ public class PurchaseOrderService {
         }
         Long proveedor = po.getSupplier() != null ? po.getSupplier().getId() : null;
 
+        stockService.lock(po.getItems().stream().filter(i -> i.getProduct() != null).map(i -> i.getProduct().getId()).toList());
         for (PurchaseOrderItem item : po.getItems()) {
             BigDecimal pending = item.getQtyOrdered().subtract(item.getQtyReceived());
             BigDecimal delta = requested.isEmpty() ? pending : requested.getOrDefault(item.getId(), BigDecimal.ZERO);

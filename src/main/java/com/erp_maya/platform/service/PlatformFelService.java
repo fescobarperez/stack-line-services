@@ -7,7 +7,9 @@ import com.erp_maya.fel.domain.CompanyFelSettings;
 import com.erp_maya.fel.domain.FelCertifier;
 import com.erp_maya.fel.repository.CompanyFelSettingsRepository;
 import com.erp_maya.fel.repository.FelCertifierRepository;
+import com.erp_maya.fel.repository.FelDocumentRepository;
 import com.erp_maya.fel.service.FelSettingsService;
+import com.erp_maya.fel.service.FelStatus;
 import com.erp_maya.fel.service.NitGuatemala;
 import com.erp_maya.platform.dto.PlatformFelDtos.CatalogView;
 import com.erp_maya.platform.dto.PlatformFelDtos.CertifierIn;
@@ -15,11 +17,13 @@ import com.erp_maya.platform.dto.PlatformFelDtos.CertifierRef;
 import com.erp_maya.platform.dto.PlatformFelDtos.CertifierView;
 import com.erp_maya.platform.dto.PlatformFelDtos.CompanyFelIn;
 import com.erp_maya.platform.dto.PlatformFelDtos.CompanyFelView;
+import com.erp_maya.platform.dto.PlatformFelDtos.Issuer;
 import com.erp_maya.platform.security.PlatformException;
 import io.micronaut.core.annotation.Nullable;
 import jakarta.inject.Singleton;
 import jakarta.transaction.Transactional;
 
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.Comparator;
@@ -36,6 +40,7 @@ public class PlatformFelService {
     private static final Set<String> AMBIENTES = Set.of(FelSettingsService.PRUEBAS, FelSettingsService.PRODUCCION);
     /** Usuario y contraseña; cifrada, una más larga podría no caber en su columna. */
     private static final int MAXIMO_CREDENCIAL = 120;
+    private static final BigDecimal TOPE_MAXIMO = new BigDecimal("999999999");
 
     private final FelCertifierRepository certificadores;
     private final CompanyFelSettingsRepository asignaciones;
@@ -43,16 +48,18 @@ public class PlatformFelService {
     private final SubscriptionService suscripciones;
     private final FelSettingsService ajustes;
     private final CredentialCipher cifrado;
+    private final FelDocumentRepository documentos;
 
     public PlatformFelService(FelCertifierRepository certificadores, CompanyFelSettingsRepository asignaciones,
                               CompanyRepository empresas, SubscriptionService suscripciones,
-                              FelSettingsService ajustes, CredentialCipher cifrado) {
+                              FelSettingsService ajustes, CredentialCipher cifrado, FelDocumentRepository documentos) {
         this.certificadores = certificadores;
         this.asignaciones = asignaciones;
         this.empresas = empresas;
         this.suscripciones = suscripciones;
         this.ajustes = ajustes;
         this.cifrado = cifrado;
+        this.documentos = documentos;
     }
 
     // ── Registro ──
@@ -138,7 +145,14 @@ public class PlatformFelService {
         if (in.certifierId() == null && previa == null) return vista(empresa);
         CompanyFelSettings a = previa == null ? new CompanyFelSettings() : previa;
         a.setCompanyId(companyId);
+        String antes = a.getProvider() + a.getEnvironment();
         if (in.certifierId() == null) quitar(a); else asignar(a, in);
+        // Una factura solo sale por donde se emitió: en otro ambiente se quedaría sin certificar para siempre.
+        long pendientes = porSalir(companyId);
+        if (pendientes > 0 && !antes.equals(a.getProvider() + a.getEnvironment())) {
+            throw PlatformException.conflict("FEL_PENDING", (pendientes == 1 ? "Hay una factura" : "Hay " + pendientes + " facturas")
+                    + " por certificar con la cuenta actual. Reenvíalas o anúlalas en el ERP antes de cambiarla.", null);
+        }
         a.setUpdatedBy(operador);
         if (previa == null) asignaciones.save(a); else asignaciones.update(a);
         asignaciones.flush();
@@ -151,6 +165,11 @@ public class PlatformFelService {
         a.setEnvironment(FelSettingsService.PRUEBAS);
         a.setUsername(null);
         a.setPasswordEnc(null);
+        a.setCertify(false);
+    }
+
+    private long porSalir(Long companyId) {
+        return documentos.countByCompanyIdAndStatusIn(companyId, List.of(FelStatus.PENDIENTE, FelStatus.RECHAZADO));
     }
 
     private void asignar(CompanyFelSettings a, CompanyFelIn in) {
@@ -170,6 +189,7 @@ public class PlatformFelService {
                 && !(c.getCode().equals(a.getProvider()) && ambiente.equals(a.getEnvironment()))) {
             f.put("password", "La contraseña guardada es de otro certificador o ambiente: escribe la nueva");
         }
+        if (in.issuer() != null) validarEmisor(in.issuer(), f);
         if (!f.isEmpty()) throw PlatformException.validation(f);
         if (clave != null && !cifrado.disponible()) {
             throw PlatformException.conflict("CREDENTIALS_KEY_MISSING",
@@ -180,6 +200,66 @@ public class PlatformFelService {
         a.setEnvironment(ambiente);
         a.setUsername(usuario);
         if (!conservaClave) a.setPasswordEnc(clave == null ? null : cifrado.cifrar(clave));
+        if (in.issuer() != null) aplicarEmisor(a, in.issuer());
+        if (in.certify() != null) a.setCertify(in.certify());
+        if (a.isCertify()) exigirParaCertificar(a);
+    }
+
+    private static void aplicarEmisor(CompanyFelSettings a, Issuer e) {
+        a.setIssuerName(texto(e.name()));
+        a.setIsrPhrase(e.isrPhrase());
+        a.setIvaWithholder(Boolean.TRUE.equals(e.ivaWithholder()));
+        a.setEstablishmentCode(e.establishmentCode());
+        a.setEstablishmentName(texto(e.establishmentName()));
+        a.setAddress(texto(e.address()));
+        a.setPostalCode(texto(e.postalCode()));
+        a.setMunicipality(texto(e.municipality()));
+        a.setDepartment(texto(e.department()));
+        a.setFinalConsumerMax(e.finalConsumerMax());
+    }
+
+    /** Con la certificación activa, una venta sin alguno de estos datos no tendría factura. */
+    private void exigirParaCertificar(CompanyFelSettings a) {
+        Map<String, String> f = new LinkedHashMap<>();
+        String obligatorio = "Hace falta para certificar";
+        if (a.getUsername() == null) f.put("username", obligatorio);
+        if (a.getPasswordEnc() == null) f.put("password", obligatorio);
+        if (texto(a.getIssuerName()) == null) f.put("issuer.name", obligatorio);
+        if (a.getIsrPhrase() == null) f.put("issuer.isrPhrase", obligatorio);
+        if (a.getEstablishmentCode() == null) f.put("issuer.establishmentCode", obligatorio);
+        if (texto(a.getEstablishmentName()) == null) f.put("issuer.establishmentName", obligatorio);
+        if (texto(a.getAddress()) == null) f.put("issuer.address", obligatorio);
+        if (texto(a.getPostalCode()) == null) f.put("issuer.postalCode", obligatorio);
+        if (texto(a.getMunicipality()) == null) f.put("issuer.municipality", obligatorio);
+        if (texto(a.getDepartment()) == null) f.put("issuer.department", obligatorio);
+
+        String cuenta = ajustes.nitDeLaCuenta(a.getCompanyId(), a.getUsername());
+        if (!NitGuatemala.esValido(cuenta)) {
+            f.put("certify", "Falta un NIT válido de la empresa: se corrige en el ERP, en Configuración → Empresa");
+        } else if (FelSettingsService.PRODUCCION.equals(a.getEnvironment()) && !cuenta.equals(ajustes.nitEmisor(a.getCompanyId()))) {
+            f.put("username", "En producción la cuenta tiene que ser del NIT de la empresa: esta es del " + cuenta);
+        }
+        if (!f.isEmpty()) throw PlatformException.validation(f);
+    }
+
+    private static void validarEmisor(Issuer e, Map<String, String> f) {
+        largo("issuer.name", e.name(), 100, f);
+        largo("issuer.establishmentName", e.establishmentName(), 100, f);
+        largo("issuer.address", e.address(), 100, f);
+        largo("issuer.municipality", e.municipality(), 50, f);
+        largo("issuer.department", e.department(), 50, f);
+        if (e.isrPhrase() != null && e.isrPhrase() != 1 && e.isrPhrase() != 2) f.put("issuer.isrPhrase", "Elige pagos trimestrales o retención definitiva");
+        if (e.establishmentCode() != null && (e.establishmentCode() < 1 || e.establishmentCode() > 9999)) {
+            f.put("issuer.establishmentCode", "Número entre 1 y 9999");
+        }
+        if (texto(e.postalCode()) != null && !e.postalCode().trim().matches("\\d{5}")) f.put("issuer.postalCode", "Son cinco dígitos");
+        if (e.finalConsumerMax() != null && (e.finalConsumerMax().signum() <= 0 || e.finalConsumerMax().compareTo(TOPE_MAXIMO) > 0)) {
+            f.put("issuer.finalConsumerMax", "Un monto mayor que cero, o vacío para no poner tope");
+        }
+    }
+
+    private static void largo(String campo, @Nullable String valor, int max, Map<String, String> f) {
+        if (valor != null && valor.trim().length() > max) f.put(campo, "Máximo " + max + " caracteres");
     }
 
     // ── Vistas ──
@@ -195,13 +275,20 @@ public class PlatformFelService {
         boolean asignado = c != null;
         // Lo guardado antes de la consola no tiene autor: sin él, la fecha no dice nada.
         boolean conAutor = a != null && a.getUpdatedBy() != null;
-        String nit = ajustes.nitEmisor(e.getId());
+        String nit = ajustes.nitDeLaCuenta(e.getId(), asignado ? a.getUsername() : null);
         return new CompanyFelView(e.getId(), e.getName(), e.getCode(), e.getStatus(),
                 suscripciones.modules(e.getId()).contains(MODULO),
                 asignado ? new CertifierRef(c.getId(), c.getCode(), c.getName()) : null,
                 asignado ? a.getEnvironment() : null, asignado ? a.getUsername() : null,
                 asignado && a.getPasswordEnc() != null, nit, NitGuatemala.esValido(nit),
+                asignado && a.isCertify(), a == null ? null : emisor(a), porSalir(e.getId()),
                 conAutor ? a.getUpdatedBy() : null, conAutor ? a.getUpdatedAt() : null);
+    }
+
+    private static Issuer emisor(CompanyFelSettings a) {
+        return new Issuer(a.getIssuerName(), a.getIsrPhrase(), a.isIvaWithholder(), a.getEstablishmentCode(),
+                a.getEstablishmentName(), a.getAddress(), a.getPostalCode(), a.getMunicipality(), a.getDepartment(),
+                a.getFinalConsumerMax());
     }
 
     private Company empresa(Long id) {

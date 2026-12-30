@@ -46,6 +46,13 @@ public class CreditNoteItem {
     @Column(name = "line_total", nullable = false)
     private BigDecimal lineTotal;
 
+    /** En qué unidad se vendió y se devuelve. Nulo en las notas anteriores. */
+    @Column(name = "unit_name")
+    private String unitName;
+
+    public String getUnitName() { return unitName; }
+    public void setUnitName(String unitName) { this.unitName = unitName; }
+
     public String getItemName() { return itemName; }
     public void setItemName(String itemName) { this.itemName = itemName; }
 

@@ -76,6 +76,7 @@ public class JournalEntryService {
                 case "bank_transfer", "bank_movement" -> "Registra el movimiento contrario en Bancos y Cuentas.";
                 case "cash_shift" -> "Es la diferencia de un cierre de caja. Si no iba, corrígela con una partida manual al revés.";
                 case "project_cost" -> "Borra el gasto en su proyecto: la partida y el banco se devuelven solos.";
+                case "product_load" -> "Es la existencia inicial de una carga del catálogo. Corrige las existencias con un ajuste o un conteo físico y el libro se corrige solo.";
                 case "bank_opening" -> "Si ese saldo inicial no iba, corrígelo con una partida manual al revés.";
                 case "payroll", "asset_depreciation", "asset_disposal" -> "Si algo no iba, corrígelo con una partida manual al revés.";
                 default -> "Anula el documento que lo originó y se reversa solo.";

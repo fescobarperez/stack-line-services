@@ -84,7 +84,8 @@ public final class PermissionCatalog {
                     item("reports", "Reportería"),
                     item("quotes", "Cotizaciones"),
                     item("projects", "Proyectos"),
-                    item("promotions", "Promociones")),
+                    item("promotions", "Promociones"),
+                    item("pricelists", "Listas de precios")),
             seccion("crm", "CRM",
                     item("clients", "Clientes"),
                     item("loyalty", "Fidelización"),
@@ -148,6 +149,7 @@ public final class PermissionCatalog {
             ruta("POST", "/api/sales/*/void", "billing|eliminar"),
             ruta("POST", "/api/sales/*/deliver", "billing|editar", "pos|editar"),
             ruta("POST", "/api/sales/*/send-email", "billing|editar", "pos|crear"),
+            recurso("/api/pos", "pos"),    // lo que la caja busca: sin costos ni proveedores
             recurso("/api/cash-registers", "cash")
                     .leen("pos", "salud_billing", "billing", "reports")
                     .crean("pos", "salud_billing")
@@ -164,6 +166,9 @@ public final class PermissionCatalog {
                     .crean("purchases", "projects|editar")
                     .editan("purchases"),
             ruta("POST", "/api/products/proposals", "inventory|crear", "rawmaterials|crear", "quotes|crear"),
+            // La carga crea y además cambia precios de los que ya existen: guardarla pide editar.
+            recurso("/api/product-loads", "inventory"),
+            ruta("DELETE", "/api/product-loads/*", "inventory|crear"),   // descarta una sin guardar
             recurso("/api/categories", "maintenance").lecturaLibre().administran("inventory", "rawmaterials"),
             recurso("/api/product-variants", "variants").lecturaLibre(),
             recurso("/api/product-templates", "maintenance").lecturaLibre(),
@@ -198,6 +203,9 @@ public final class PermissionCatalog {
             ruta("GET", "/api/projects/expense-accounts", "projects|crear", "projects|editar"),
             recurso("/api/promotions", "promotions").lecturaLibre().editan("pos|crear"),
             ruta("POST", "/api/promotions/apply", "pos|ver", "promotions|ver", "quotes|ver", "billing|ver"),
+            recurso("/api/price-lists", "pricelists").leen("clients"),   // la ficha del cliente dice cuál tiene
+            // Quitar un precio propio devuelve el producto al porcentaje de la lista: es editarla, no borrarla.
+            ruta("DELETE", "/api/price-lists/*/prices/*", "pricelists|editar"),
 
             // ── CRM ──
             recurso("/api/clients", "clients")

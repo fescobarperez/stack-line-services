@@ -8,6 +8,7 @@ import com.erp_maya.catalog.dto.ProductSupplierDtos;
 import com.erp_maya.catalog.repository.CategoryRepository;
 import com.erp_maya.catalog.repository.ProductRepository;
 import com.erp_maya.catalog.repository.ProductSupplierRepository;
+import com.erp_maya.catalog.service.ProductSearch;
 import com.erp_maya.catalog.service.ProductService;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
@@ -44,6 +45,7 @@ public class CatalogImportService {
     private final ProductRepository products;
     private final ProductSupplierRepository productSuppliers;
     private final SupplierCatalogItemRepository catalogItems;
+    private final ProductSearch productSearch;
     private final TenantContext tenant;
 
     public CatalogImportService(CatalogImportBatchRepository batches,
@@ -56,6 +58,7 @@ public class CatalogImportService {
                                 ProductRepository products,
                                 ProductSupplierRepository productSuppliers,
                                 SupplierCatalogItemRepository catalogItems,
+                                ProductSearch productSearch,
                                 TenantContext tenant) {
         this.batches = batches;
         this.items = items;
@@ -67,6 +70,7 @@ public class CatalogImportService {
         this.products = products;
         this.productSuppliers = productSuppliers;
         this.catalogItems = catalogItems;
+        this.productSearch = productSearch;
         this.tenant = tenant;
     }
 
@@ -363,7 +367,8 @@ public class CatalogImportService {
             var created = productService.create(new ProductRequest(
                     sku, name, null, BigDecimal.ZERO, cost, defaultText(data, "unit", "unid"),
                     null, BigDecimal.ONE, "raw_material", Boolean.TRUE, null, "active",
-                    batch.getSupplierId(), cost, null, null, null, null, null, null, null, null, null));
+                    batch.getSupplierId(), cost, null, null, null, null, null, null, null, null, null,
+                    textOrNull(data, "brand"), null, null, null));
             productId = created.id();
         } else if (productId == null) {
             throw new IllegalStateException("La fila " + item.getRowNumber() + " no tiene producto candidato");
@@ -412,6 +417,8 @@ public class CatalogImportService {
         source.setObservedUnitCost(decimal(data, "unitCost"));
         source.setActive(true);
         catalogItems.save(source);
+        // Con el código del proveedor recién guardado, el producto se encuentra también por él.
+        productSearch.refresh(productId);
     }
 
     private CatalogImportBatch findBatch(Long id) {

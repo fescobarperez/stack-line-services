@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import io.micronaut.core.annotation.Nullable;
 import io.micronaut.serde.annotation.Serdeable;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 
@@ -33,17 +34,33 @@ public final class PlatformFelDtos {
     @Serdeable
     public record CertifierRef(Long id, String code, String name) {}
 
-    /** {@code certifier} null = sin certificador (modo simulado). {@code issuerNit}: con el que se autentica; sin uno válido no puede. */
+    /**
+     * El emisor de las facturas. {@code isrPhrase}: 1 pagos trimestrales, 2 retención definitiva.
+     * {@code finalConsumerMax}: desde ese total se exige NIT o DPI; null = sin tope.
+     */
+    @Serdeable
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+    public record Issuer(@Nullable String name, @Nullable Integer isrPhrase, @Nullable Boolean ivaWithholder,
+                         @Nullable Integer establishmentCode, @Nullable String establishmentName,
+                         @Nullable String address, @Nullable String postalCode, @Nullable String municipality,
+                         @Nullable String department, @Nullable BigDecimal finalConsumerMax) {}
+
+    /**
+     * {@code certifier} null = sin certificador (modo simulado). {@code issuerNit}: con el que se autentica; sin uno
+     * válido no puede. {@code certify}: si las facturas salen de verdad. {@code pendingDocuments}: las que no han salido.
+     */
     @Serdeable
     @JsonInclude(JsonInclude.Include.ALWAYS)
     public record CompanyFelView(Long companyId, String companyName, String companyCode, String companyStatus,
                                  boolean moduleEnabled, @Nullable CertifierRef certifier,
                                  @Nullable String environment, @Nullable String username, boolean hasPassword,
                                  @Nullable String issuerNit, boolean issuerNitValid,
+                                 boolean certify, @Nullable Issuer issuer, long pendingDocuments,
                                  @Nullable String updatedBy, @Nullable Instant updatedAt) {}
 
-    /** {@code certifierId} null lo quita. {@code password} vacía conserva la guardada. */
+    /** {@code certifierId} null lo quita. {@code password} vacía conserva la guardada; {@code certify} e {@code issuer} ausentes, también. */
     @Serdeable
     public record CompanyFelIn(@Nullable Long certifierId, @Nullable String environment,
-                               @Nullable String username, @Nullable String password) {}
+                               @Nullable String username, @Nullable String password,
+                               @Nullable Boolean certify, @Nullable Issuer issuer) {}
 }

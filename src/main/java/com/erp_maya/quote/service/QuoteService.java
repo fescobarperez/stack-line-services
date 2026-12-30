@@ -10,6 +10,7 @@ import com.erp_maya.settings.service.TaxService;
 import com.erp_maya.partner.domain.Client;
 import com.erp_maya.partner.repository.ClientRepository;
 import com.erp_maya.partner.service.ClientService;
+import com.erp_maya.pricing.service.PriceService;
 import com.erp_maya.project.domain.Project;
 import com.erp_maya.project.domain.ProjectQuote;
 import com.erp_maya.project.domain.ProjectMaterial;
@@ -35,7 +36,9 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Singleton
@@ -58,6 +61,7 @@ public class QuoteService {
     private final ObjectMapper json;
     private final CompanySettingRepository settings;
     private final QuoteConditionService conditions;
+    private final PriceService prices;
 
     /** Presentación de precios al cliente. */
     public static final String PRECIO_DETALLADO = "detailed";
@@ -81,7 +85,9 @@ public class QuoteService {
                         Materials projectMaterials, TenantContext tenant, TaxService taxService,
                         QuoteChargeService quoteCharges, QuotePlanService paymentPlans,
                         DocumentSequenceService sequences, QuoteNotificationRepository avisos, ObjectMapper json,
-                        CompanySettingRepository settings, QuoteConditionService conditions) {
+                        CompanySettingRepository settings, QuoteConditionService conditions,
+                        PriceService prices) {
+        this.prices = prices;
         this.settings = settings;
         this.conditions = conditions;
         this.sequences = sequences;
@@ -191,9 +197,15 @@ public class QuoteService {
             clients.findByIdAndCompanyId(req.clientId(), companyId).ifPresent(quote::setClient);
         }
 
+        // En una solicitud al proveedor los precios son los suyos.
+        quote.setPricesIncludeTax(!rfq && quoteCharges.preciosConIva(companyId));
+
+        // A un proveedor se le piden precios: ahí los nuestros no van.
+        Map<Long, BigDecimal> lleva = new HashMap<>();
+        if (!rfq) req.items().forEach(ir -> sumar(lleva, ir.productId(), ir.quantity()));
+        PriceService.Precios precios = prices.de(lleva.keySet(), rfq ? null : prices.listaDe(quoteClient));
         BigDecimal total = BigDecimal.ZERO;
         for (QuoteDtos.ItemRequest ir : req.items()) {
-            BigDecimal unitPrice = ir.unitPrice() != null ? ir.unitPrice() : BigDecimal.ZERO;
             BigDecimal discount = ir.discount() != null ? ir.discount() : BigDecimal.ZERO; // % de descuento
             BigDecimal factor = BigDecimal.ONE.subtract(discount.divide(new BigDecimal("100"), 10, RoundingMode.HALF_UP));
             QuoteItem item = new QuoteItem();
@@ -205,7 +217,10 @@ public class QuoteService {
             item.setItemName(ir.itemName());
             item.setUom(ir.uom());
             aplicarMedidas(item, ir.dimensions(), true);
-            unitPrice = precioConMedidas(item, unitPrice, true, companyId);
+            // Sin precio en la petición (el asistente): el que ese cliente pagaría en la caja.
+            BigDecimal deLista = deLista(item, precios, lleva, BigDecimal.ONE);
+            BigDecimal unitPrice = ir.unitPrice() != null ? ir.unitPrice() : rfq || deLista == null ? BigDecimal.ZERO : deLista;
+            unitPrice = precioConMedidas(item, unitPrice, true, deLista, companyId);
             porCotizarSiPendiente(item, unitPrice);
             BigDecimal lineTotal = unitPrice.multiply(ir.quantity()).multiply(factor).setScale(2, RoundingMode.HALF_UP);
             item.setShowToClient(ir.showToClient() == null || ir.showToClient());
@@ -217,12 +232,7 @@ public class QuoteService {
             total = total.add(lineTotal);
         }
         // La tasa sale de la configuración de la empresa, no de una constante.
-        BigDecimal rate = taxService.rate();
-        BigDecimal tax = total.multiply(rate).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-        quote.setTaxRate(rate);
-        quote.setSubtotal(total);
-        quote.setTax(tax);
-        quote.setTotal(total.add(tax).setScale(2, RoundingMode.HALF_UP));
+        QuoteChargeService.soloLineas(quote, total, taxService.rate());
 
         if (!rfq) {
             Project project = resolveProject(companyId, req.projectId(), quoteClient);
@@ -287,6 +297,16 @@ public class QuoteService {
         // Renglones nuevos (sin id): se agregan DESPUÉS de podar los que no
         // vinieron, porque aún no tienen id y la poda los quitaría.
         var nuevos = new java.util.ArrayList<QuoteItem>();
+        Map<Long, BigDecimal> llevaba = new HashMap<>();
+        quote.getItems().forEach(i -> sumar(llevaba, productoConPrecio(i), i.getQuantity()));
+        Map<Long, BigDecimal> lleva = new HashMap<>();
+        for (QuoteDtos.UpdateItemRequest r : req.items()) {
+            sumar(lleva, r.id() == null ? r.productId() : productoConPrecio(itemsById.get(r.id())), r.quantity());
+        }
+        PriceService.Precios precios = prices.de(lleva.keySet(), prices.listaDe(quote.getClient()));
+        // Si la empresa cambió la opción después de crearla, el precio del catálogo se pasa a como lleva el IVA esta.
+        BigDecimal alCotizar = TaxService.conversion(quoteCharges.preciosConIva(companyId), quote.isPricesIncludeTax(),
+                quoteCharges.rateFor(quote));
         BigDecimal subtotal = BigDecimal.ZERO;
         for (QuoteDtos.UpdateItemRequest itemReq : req.items()) {
             QuoteItem item;
@@ -311,7 +331,13 @@ public class QuoteService {
             if (itemReq.quantity() == null || itemReq.quantity().signum() <= 0) {
                 throw new IllegalStateException("La cantidad de cada línea debe ser mayor que cero");
             }
-            BigDecimal unitPrice = itemReq.unitPrice() != null ? itemReq.unitPrice() : BigDecimal.ZERO;
+            BigDecimal deLista = deLista(item, precios, lleva, alCotizar);
+            // Sin precio en la petición se pone el que pagaría en la caja con la cantidad nueva.
+            // Si un vendedor ya lo había cambiado a mano, ese es el trato: se queda.
+            boolean ponerDeLista = itemReq.unitPrice() == null && deLista != null
+                    && (itemReq.id() == null || tieneElDeLista(item, deLista(item, precios, llevaba, alCotizar), companyId));
+            BigDecimal unitPrice = itemReq.unitPrice() != null ? itemReq.unitPrice()
+                    : ponerDeLista ? deLista : item.getUnitPrice() != null ? item.getUnitPrice() : BigDecimal.ZERO;
             BigDecimal discount = itemReq.discount() != null ? itemReq.discount() : BigDecimal.ZERO;
             if (unitPrice.signum() < 0 || discount.signum() < 0 || discount.compareTo(new BigDecimal("100")) > 0) {
                 throw new IllegalStateException("Precio y descuento deben ser valores válidos");
@@ -323,10 +349,10 @@ public class QuoteService {
             aplicarMedidas(item, itemReq.dimensions(), itemReq.id() == null);
             // Se recalcula solo si la medida cambió en esta petición: un precio
             // que el asesor escribió a mano sobre la misma medida se respeta.
-            boolean medidaCambio = itemReq.id() == null
+            boolean medidaCambio = ponerDeLista || itemReq.id() == null
                     || distinta(medidaAntes[0], item.getHeight()) || distinta(medidaAntes[1], item.getWidth())
                     || distinta(medidaAntes[2], item.getDepth());
-            unitPrice = precioConMedidas(item, unitPrice, medidaCambio, companyId);
+            unitPrice = precioConMedidas(item, unitPrice, medidaCambio, deLista, companyId);
             porCotizarSiPendiente(item, unitPrice);
             BigDecimal lineTotal = unitPrice.multiply(itemReq.quantity()).multiply(factor).setScale(2, RoundingMode.HALF_UP);
             if (itemReq.showToClient() != null) item.setShowToClient(itemReq.showToClient());
@@ -357,13 +383,8 @@ public class QuoteService {
         quote.getItems().removeIf(item -> !keptItemIds.contains(item.getId()));
         nuevos.forEach(quote::addItem);
 
-        BigDecimal taxRate = quoteCharges.rateFor(quote);
-        BigDecimal tax = subtotal.multiply(taxRate).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-        quote.setTaxRate(taxRate);
         quote.setQuoteDate(quoteDate);
-        quote.setSubtotal(subtotal);
-        quote.setTax(tax);
-        quote.setTotal(subtotal.add(tax).setScale(2, RoundingMode.HALF_UP));
+        QuoteChargeService.soloLineas(quote, subtotal, quoteCharges.rateFor(quote));
         Quote saved = quotes.update(quote);
         quoteCharges.getSummary(saved.getId());
         history.save(new QuoteHistory(companyId, saved.getId(), "Cotización editada", null));
@@ -710,6 +731,8 @@ public class QuoteService {
         c.setEmail(req.clientEmail());
         c.setPhone(req.clientContact());
         c.setClientType("Consumidor final");
+        c.setCreditLimit(BigDecimal.ZERO);
+        c.setPaymentTerms(0);
         c.setStatus("active");
         return Optional.of(clients.save(c));
     }
@@ -724,22 +747,60 @@ public class QuoteService {
         return Optional.of(v);
     }
 
+    /** Suma lo que se lleva de un producto: dos líneas de 6 son 12, como en la caja. */
+    private static void sumar(Map<Long, BigDecimal> lleva, Long productId, BigDecimal cantidad) {
+        if (productId != null && cantidad != null) lleva.merge(productId, cantidad, BigDecimal::add);
+    }
+
+    /** El producto cuyo precio de lista le toca a la línea. Una de plantilla cuesta lo que calcula su plantilla. */
+    private static Long productoConPrecio(QuoteItem i) {
+        return i == null || i.getProduct() == null || i.getTemplateId() != null ? null : i.getProduct().getId();
+    }
+
+    /** Lo que el cliente pagaría en la caja por unidad, llevando todo lo de la cotización; nulo si la línea no es de un producto. */
+    private static BigDecimal deLista(QuoteItem i, PriceService.Precios precios, Map<Long, BigDecimal> lleva, BigDecimal alCotizar) {
+        Long id = productoConPrecio(i);
+        if (id == null) return null;
+        BigDecimal precio = precios.precio(i.getProduct(), null, lleva.getOrDefault(id, BigDecimal.ONE));
+        return precio == null || alCotizar.compareTo(BigDecimal.ONE) == 0 ? precio
+                : precio.multiply(alCotizar).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    /** ¿La línea guardada tiene el precio de lista, o alguien se lo cambió? Con medida especial, el que sale de su medida. */
+    private boolean tieneElDeLista(QuoteItem i, BigDecimal deLista, Long companyId) {
+        BigDecimal esperado = medidaEspecial(i) ? porMedida(i, deLista, companyId).precio() : deLista;
+        return i.getUnitPrice() == null || i.getUnitPrice().compareTo(esperado) == 0;
+    }
+
     /**
      * Vista previa del carrito: a cada producto en espera con medidas le
      * aplica el precio por medida, igual que {@link #precioConMedidas} al
-     * cotizar. Fuera de la tolerancia queda en 0 (lo cotiza un asesor). No guarda nada.
+     * cotizar. Fuera de la tolerancia queda en 0 (lo cotiza un asesor). A lo
+     * que viene sin importe le pone el de lista por su cantidad: el carrito
+     * todavía no tiene cliente. No guarda nada.
      */
     public QuoteChargeDtos.PreviewRequest conPrecioPorMedida(QuoteChargeDtos.PreviewRequest req) {
         if (req == null || req.lines() == null) return req;
         Long companyId = tenant.getCompanyId();
         BigDecimal fijo = porcentaje(companyId, "quotes.size_fixed_pct", MEDIDA_FIJO_DEFECTO);
         BigDecimal tolerancia = porcentaje(companyId, "quotes.size_tolerance_pct", MEDIDA_TOLERANCIA_DEFECTO);
+        Map<Long, BigDecimal> lleva = new HashMap<>();
+        req.lines().forEach(l -> sumar(lleva, l.productId(), l.quantity()));
+        PriceService.Precios precios = prices.de(lleva.keySet(), null);
         List<QuoteChargeDtos.PreviewLine> out = new java.util.ArrayList<>();
-        for (QuoteChargeDtos.PreviewLine l : req.lines()) {
+        for (QuoteChargeDtos.PreviewLine linea : req.lines()) {
+            QuoteChargeDtos.PreviewLine l = linea;
             boolean conMedidas = l.height() != null || l.width() != null || l.depth() != null;
-            Product p = l.productId() == null || !conMedidas ? null
+            Product p = l.productId() == null || !conMedidas && l.lineTotal() != null ? null
                     : products.findByIdAndCompanyId(l.productId(), companyId).orElse(null);
             if (p == null || p.getPrice() == null) { out.add(l); continue; }
+            BigDecimal cantidad = l.quantity() == null ? BigDecimal.ONE : l.quantity();
+            BigDecimal deLista = precios.precio(p, null, lleva.getOrDefault(p.getId(), cantidad));
+            if (l.lineTotal() == null) {
+                l = new QuoteChargeDtos.PreviewLine(l.key(), l.quantity(), deLista.multiply(cantidad).setScale(2, RoundingMode.HALF_UP),
+                        l.productId(), l.height(), l.width(), l.depth());
+            }
+            if (!conMedidas) { out.add(l); continue; }
             QuoteItem i = new QuoteItem();
             i.setBaseHeight(p.getHeight()); i.setBaseWidth(p.getWidth()); i.setBaseDepth(p.getDepth());
             // Lo que no se pidió se queda como en el catálogo.
@@ -747,10 +808,9 @@ public class QuoteService {
             i.setWidth(l.width() != null ? l.width() : p.getWidth());
             i.setDepth(l.depth() != null ? l.depth() : p.getDepth());
             if (!medidaEspecial(i)) { out.add(l); continue; }
-            PrecioMedida r = calcularPorMedida(p.getPrice(),
+            PrecioMedida r = calcularPorMedida(deLista,
                     new BigDecimal[]{i.getBaseHeight(), i.getBaseWidth(), i.getBaseDepth()},
                     new BigDecimal[]{i.getHeight(), i.getWidth(), i.getDepth()}, fijo, tolerancia);
-            BigDecimal cantidad = l.quantity() == null ? BigDecimal.ONE : l.quantity();
             out.add(new QuoteChargeDtos.PreviewLine(l.key(), l.quantity(),
                     r.precio().multiply(cantidad).setScale(2, RoundingMode.HALF_UP),
                     l.productId(), l.height(), l.width(), l.depth()));
@@ -770,8 +830,10 @@ public class QuoteService {
      * se queda el precio pedido (el del catálogo o el que puso el asesor). Si
      * alguna medida se sale más de la tolerancia, la línea queda en 0 y marcada
      * 'review' para que el asesor la cotice.
+     *
+     * La base es el precio de lista de ese cliente, no el público.
      */
-    BigDecimal precioConMedidas(QuoteItem item, BigDecimal precioPedido, boolean medidaCambio, Long companyId) {
+    BigDecimal precioConMedidas(QuoteItem item, BigDecimal precioPedido, boolean medidaCambio, BigDecimal base, Long companyId) {
         // Una línea de plantilla se recalcula con su plantilla, no por volumen.
         if (item.getTemplateId() != null) return precioPedido;
         if (!medidaCambio) return precioPedido;
@@ -779,15 +841,17 @@ public class QuoteService {
             item.setSizePricing(null);
             return precioPedido;
         }
-        Product p = item.getProduct();
-        BigDecimal base = p != null ? p.getPrice() : null;
-        PrecioMedida r = calcularPorMedida(base,
+        PrecioMedida r = porMedida(item, base, companyId);
+        item.setSizePricing(r.estado());
+        return r.precio();
+    }
+
+    private PrecioMedida porMedida(QuoteItem item, BigDecimal base, Long companyId) {
+        return calcularPorMedida(base,
                 new BigDecimal[]{item.getBaseHeight(), item.getBaseWidth(), item.getBaseDepth()},
                 new BigDecimal[]{item.getHeight(), item.getWidth(), item.getDepth()},
                 porcentaje(companyId, "quotes.size_fixed_pct", MEDIDA_FIJO_DEFECTO),
                 porcentaje(companyId, "quotes.size_tolerance_pct", MEDIDA_TOLERANCIA_DEFECTO));
-        item.setSizePricing(r.estado());
-        return r.precio();
     }
 
     /**
@@ -940,7 +1004,7 @@ public class QuoteService {
                 q.getOrigin(), q.getChannel(), q.getConversationRef(),
                 q.getTakenBy(), q.getTakenAt(),
                 q.getSentVersion(), q.getClientReasonCode(), q.getClientReasonNote(),
-                q.getPriceDisplay(), q.getDeliveryAddress(), q.getConvertedAt());
+                q.getPriceDisplay(), q.getDeliveryAddress(), q.getConvertedAt(), q.isPricesIncludeTax());
     }
 
     /** Estados en los que el documento todavía se arma y se puede editar. */

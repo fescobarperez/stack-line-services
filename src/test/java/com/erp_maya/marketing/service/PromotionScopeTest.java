@@ -58,12 +58,12 @@ class PromotionScopeTest {
         PromotionEngineService motor = motor(p);
         LocalDate hoy = LocalDate.of(2026, 12, 23);
         assertEquals(0, motor.apply(pedido("Hogar", 1L), hoy, LocalTime.of(11, 0)).totalDiscount().signum(), "a consumidor final no le toca");
-        assertEquals(new BigDecimal("10.00"), motor.maximoPorProducto(pedido("Hogar", 1L), hoy, LocalTime.of(11, 0)).get(1L));
-        assertEquals(new BigDecimal("10.00"), motor.maximoPorProducto(pedido("Hogar", 1L), hoy, LocalTime.of(12, 40)).get(1L));
-        assertEquals(0, motor.maximoPorProducto(pedido("Hogar", 1L), hoy, LocalTime.of(13, 30)).get(1L).signum());
-        assertEquals(0, motor.maximoPorProducto(pedido("Hogar", 2L), hoy, LocalTime.of(11, 0)).get(1L).signum(), "otra sucursal");
+        assertEquals(new BigDecimal("10.00"), motor.maximoPorRenglon(pedido("Hogar", 1L), hoy, LocalTime.of(11, 0)).get(0));
+        assertEquals(new BigDecimal("10.00"), motor.maximoPorRenglon(pedido("Hogar", 1L), hoy, LocalTime.of(12, 40)).get(0));
+        assertEquals(0, motor.maximoPorRenglon(pedido("Hogar", 1L), hoy, LocalTime.of(13, 30)).get(0).signum());
+        assertEquals(0, motor.maximoPorRenglon(pedido("Hogar", 2L), hoy, LocalTime.of(11, 0)).get(0).signum(), "otra sucursal");
         p.setStatus("inactive");
-        assertEquals(0, motor.maximoPorProducto(pedido("Hogar", 1L), hoy, LocalTime.of(11, 0)).get(1L).signum());
+        assertEquals(0, motor.maximoPorRenglon(pedido("Hogar", 1L), hoy, LocalTime.of(11, 0)).get(0).signum());
     }
 
     /** La pantalla guarda 0 = lunes … 6 = domingo. */
@@ -149,6 +149,26 @@ class PromotionScopeTest {
         assertEquals(0, rebaja(p, item(4, "Tornillo", "Ferretería", 1, 40), mesa).signum(), "ese es otro tornillo");
     }
 
+    /** 15 libras a Q 6.50 y 1 quintal (de 100) a Q 590: el mismo producto en dos renglones. */
+    @Test
+    void cadaUnidadEsSuRenglon() {
+        CartItem libras = new CartItem(1L, "Clavo", "Fijación", BigDecimal.valueOf(15), new BigDecimal("6.50"), null);
+        CartItem quintal = new CartItem(1L, "Clavo", "Fijación", BigDecimal.ONE, new BigDecimal("590"), 7L);
+        assertEquals(List.of(new BigDecimal("9.75"), new BigDecimal("59.00")), renglones(promo("pct_desc", "10"), libras, quintal));
+        assertEquals(List.of(new BigDecimal("14.18"), new BigDecimal("85.82")), renglones(promo("monto_fijo", "100"), libras, quintal));
+
+        // Q 6 la libra no es el precio del quintal; un 3x2 en libras no regala quintales.
+        Promotion especial = promo("precio_esp", "6");
+        especial.setProduct("Clavo");
+        assertEquals(List.of(new BigDecimal("7.50"), new BigDecimal("0.00")), renglones(especial, libras, quintal));
+        Promotion tresPorDos = promo("nxm", null);
+        tresPorDos.setProduct("Clavo");
+        tresPorDos.setNxmN(3);
+        tresPorDos.setNxmM(2);
+        CartItem tresQuintales = new CartItem(1L, "Clavo", "Fijación", BigDecimal.valueOf(3), new BigDecimal("590"), 7L);
+        assertEquals(List.of(new BigDecimal("32.50"), new BigDecimal("0.00")), renglones(tresPorDos, libras, tresQuintales));
+    }
+
     private static Promotion promo(String tipo, String valor) {
         Promotion p = new Promotion();
         p.setId(9L);
@@ -159,7 +179,7 @@ class PromotionScopeTest {
     }
 
     private static CartItem item(long id, String nombre, String categoria, int cantidad, int precio) {
-        return new CartItem(id, nombre, categoria, BigDecimal.valueOf(cantidad), BigDecimal.valueOf(precio));
+        return new CartItem(id, nombre, categoria, BigDecimal.valueOf(cantidad), BigDecimal.valueOf(precio), null);
     }
 
     private static List<BigDecimal> renglones(Promotion p, CartItem... items) {
@@ -178,7 +198,7 @@ class PromotionScopeTest {
     }
 
     private static ApplyRequest pedido(String categoria, long sucursal) {
-        return new ApplyRequest(List.of(new CartItem(1L, "Mesa", categoria, BigDecimal.ONE, new BigDecimal("100"))), null, sucursal);
+        return new ApplyRequest(List.of(new CartItem(1L, "Mesa", categoria, BigDecimal.ONE, new BigDecimal("100"), null)), null, sucursal);
     }
 
     private static Promotion hogar() {

@@ -8,6 +8,7 @@ import com.erp_maya.common.TenantContext;
 import com.erp_maya.inventory.dto.StockDtos;
 import com.erp_maya.inventory.service.InventoryAlertService;
 import com.erp_maya.nav.repository.NavCounterRepository;
+import com.erp_maya.nav.service.NavCounterService;
 import com.erp_maya.notification.dto.NotificationDtos.Notification;
 import com.erp_maya.notification.repository.AvisosRepository;
 import com.erp_maya.notification.repository.NotifPurchaseRepository;
@@ -131,8 +132,9 @@ public class NotificationService {
         fuentes.put("appointment_reminder", () -> recordatoriosFallidos(companyId, ahora, hoy));
         fuentes.put("followup_overdue", () -> controlesVencidos(companyId, hoy));
         fuentes.put("package_expiring", () -> paquetesPorVencer(companyId, hoy, config.diasPaquete()));
-        fuentes.put("credit_note_fel", () -> notasSinFel(companyId, hoy));
-        fuentes.put("fel_pending", () -> sinFel(companyId, hoy));
+        fuentes.put("credit_note_fel", () -> notasSinFel(companyId, ahora, hoy));
+        fuentes.put("fel_rejected", () -> facturasRechazadas(companyId, hoy));
+        fuentes.put("fel_pending", () -> sinFel(companyId, ahora, hoy));
         fuentes.put("payable_overdue", () -> facturasVencidas(companyId, hoy));
         fuentes.put("payable_due", () -> facturasPorVencer(companyId, hoy, config.diasPago()));
         fuentes.put("receivable_overdue", this::cobrosVencidos);
@@ -353,8 +355,8 @@ public class NotificationService {
 
     // ── Devoluciones, traslados y conteos ────────────────────────────────
 
-    private List<Notification> notasSinFel(Long companyId, LocalDate hoy) {
-        List<Notification> l = avisos.notasSinFel(companyId).stream()
+    private List<Notification> notasSinFel(Long companyId, Instant ahora, LocalDate hoy) {
+        List<Notification> l = avisos.notasSinFel(companyId, ahora.minus(NavCounterService.EN_CAMINO)).stream()
                 .map(r -> new Notification("credit_note_fel-" + r[0], "credit_note_fel", "Nota de crédito sin FEL: " + r[1],
                         unir((String) r[2], money((BigDecimal) r[3]), (String) r[4]), "returns", (Instant) r[5], null,
                         params("doc", r[1], "name", r[2], "amount", r[3], "comment", r[4]))).toList();
@@ -428,8 +430,19 @@ public class NotificationService {
 
     // ── Facturación, pagos, cobros y compras ─────────────────────────────
 
-    private List<Notification> sinFel(Long companyId, LocalDate hoy) {
-        return conteo(contadores.ventasSinFel(companyId), "fel_pending", "%d venta sin FEL certificada", "%d ventas sin FEL certificada",
+    /** Una factura rechazada no se arregla sola: cada una se avisa con su motivo. */
+    private List<Notification> facturasRechazadas(Long companyId, LocalDate hoy) {
+        List<Notification> l = avisos.facturasRechazadas(companyId).stream()
+                .map(r -> new Notification("fel_rejected-" + r[0], "fel_rejected", "La SAT rechazó la factura " + r[1],
+                        unir((String) r[4], (String) r[2], money((BigDecimal) r[3])), "billing", (Instant) r[5], null,
+                        params("doc", r[1], "name", r[2], "amount", r[3], "comment", r[4]))).toList();
+        return agrupar(l, "fel_rejected", "%d facturas rechazadas por la SAT", "billing", hoy);
+    }
+
+    private List<Notification> sinFel(Long companyId, Instant ahora, LocalDate hoy) {
+        // Las rechazadas ya se avisan una por una.
+        long sinFel = contadores.ventasSinFel(companyId, ahora.minus(NavCounterService.EN_CAMINO)) - avisos.facturasRechazadas(companyId).size();
+        return conteo(sinFel, "fel_pending", "%d venta sin FEL certificada", "%d ventas sin FEL certificada",
                 "Certifícalas en Facturación", "billing", null, null, hoy);
     }
 

@@ -80,6 +80,7 @@ public final class AvisosRules {
             aviso("appointment_reminder", "salud", "agenda|ver"),
             aviso("followup_overdue", "salud", "salud_followup|ver"),
             aviso("package_expiring", "salud", "salud_billing|ver"),
+            new Aviso("fel_rejected", "fel", List.of(), List.of("billing|ver", "fel|ver")),
             new Aviso("fel_pending", "fel", List.of(), List.of("billing|ver", "fel|ver")),
             aviso("credit_note_fel", "pos", "returns|ver"),
             aviso("payable_overdue", "purchases", "cxp|ver"),

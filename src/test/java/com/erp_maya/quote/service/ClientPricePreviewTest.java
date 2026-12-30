@@ -97,7 +97,7 @@ class ClientPricePreviewTest {
                 normal,
                 plantilla("a", "1", 7L, Map.of("cubierta", "teja")),
                 plantilla("b", "2", 7L, Map.of("cubierta", "policarbonato"))));
-        var out = servicio.conPlantillas(req, new HashMap<>()).lines();
+        var out = servicio.conPlantillas(req, new HashMap<>(), c -> c).lines();
         assertSame(normal, out.get(0));
         assertEquals(q("9000.56"), out.get(1).lineTotal());
         assertEquals(q("12000.00"), out.get(2).lineTotal());
@@ -109,14 +109,14 @@ class ClientPricePreviewTest {
     void sinPlantillasLaPeticionQuedaIgual() {
         var servicio = new ClientPricePreviewService(null, null, new Plantillas());
         var req = new QuoteChargeDtos.PreviewRequest(List.of(new PreviewLine("n", q("1"), q("10.00"))));
-        assertSame(req, servicio.conPlantillas(req, new HashMap<>()));
+        assertSame(req, servicio.conPlantillas(req, new HashMap<>(), c -> c));
     }
 
     @Test
     void conCostoFaltanteLaLineaDePlantillaVaEnCero() {
         var servicio = new ClientPricePreviewService(null, null, new Plantillas());
         var req = new QuoteChargeDtos.PreviewRequest(List.of(plantilla("a", "1", 7L, Map.of("cubierta", "nueva"))));
-        assertEquals(q("0.00"), servicio.conPlantillas(req, new HashMap<>()).lines().get(0).lineTotal());
+        assertEquals(q("0.00"), servicio.conPlantillas(req, new HashMap<>(), c -> c).lines().get(0).lineTotal());
     }
 
     // ── por lotes ───────────────────────────────────────────────────────────
@@ -126,7 +126,7 @@ class ClientPricePreviewTest {
         BigDecimal suma = r.lines().stream().map(PreviewLine::lineTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
         if (suma.signum() < 0) throw new IllegalStateException("Monto negativo");
         BigDecimal subtotal = suma.add(q("500"));
-        return new QuoteChargeDtos.PreviewPrices(subtotal, BigDecimal.ZERO, subtotal, List.of());
+        return new QuoteChargeDtos.PreviewPrices(subtotal, BigDecimal.ZERO, subtotal, List.of(), false);
     }
 
     @Test
@@ -160,7 +160,7 @@ class ClientPricePreviewTest {
         var servicio = new ClientPricePreviewService(null, null, p);
         var out = ClientPricePreviewService.escenarios(List.of(
                 new QuoteChargeDtos.PreviewScenario("x", List.of(plantilla("a", "1", 99L, Map.of())))),
-                r -> conCargoFijo(servicio.conPlantillas(r, new HashMap<>())));
+                r -> conCargoFijo(servicio.conPlantillas(r, new HashMap<>(), c -> c)));
         assertEquals("Plantilla 99 no encontrada", out.get(0).error());
     }
 

@@ -3,6 +3,7 @@ package com.erp_maya.fel.service;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.fel.digifact.DigifactClient;
 import com.erp_maya.fel.dto.FelSettingsDtos;
+import io.micronaut.core.annotation.Nullable;
 import jakarta.inject.Singleton;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -118,11 +119,21 @@ public class ConsultaReceptorService {
                 return new FelSettingsDtos.TestResult(false,
                         "Falta un NIT válido de la empresa: se corrige en el ERP, en Configuración → Empresa.");
             }
-            digifact.probar(new DigifactClient.Credenciales(c.url(), c.nitEmisor(), c.usuario(), c.clave()));
+            DigifactClient.Credenciales cuenta = new DigifactClient.Credenciales(c.url(), c.nitEmisor(), c.usuario(), c.clave());
+            digifact.probar(cuenta);
             return new FelSettingsDtos.TestResult(true, "Conexión correcta con " + c.certificador() + " ("
-                    + (FelSettingsService.PRODUCCION.equals(c.ambiente()) ? "producción" : "pruebas") + ").");
+                    + (FelSettingsService.PRODUCCION.equals(c.ambiente()) ? "producción" : "pruebas") + ").", nombreDe(cuenta));
         } catch (IllegalStateException | DigifactClient.DigifactException e) {
             return new FelSettingsDtos.TestResult(false, e.getMessage());
+        }
+    }
+
+    /** Cómo tiene la SAT al dueño de la cuenta, para no escribirlo a mano. La conexión ya sirvió: sin él no falla la prueba. */
+    private @Nullable String nombreDe(DigifactClient.Credenciales c) {
+        try {
+            return digifact.consultarNit(c, c.nitEmisor()).map(DigifactClient.Contribuyente::nombre).orElse(null);
+        } catch (DigifactClient.DigifactException e) {
+            return null;
         }
     }
 

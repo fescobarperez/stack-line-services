@@ -194,7 +194,7 @@ class PermissionCatalogTest {
         List<String> enOrden = PermissionCatalog.SECTIONS.stream()
                 .flatMap(s -> s.items().stream()).filter(i -> !i.exempt()).map(PermissionCatalog.Item::key).toList();
         assertEquals(enOrden, List.copyOf(PermissionCatalog.KEYS.keySet()));
-        assertEquals(42, enOrden.size());
+        assertEquals(43, enOrden.size());
         assertEquals("Punto de venta", PermissionCatalog.KEYS.get("pos"));
     }
 

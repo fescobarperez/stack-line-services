@@ -180,4 +180,14 @@
     <include file="changes/071_import_category_scope.sql" relativeToChangelogFile="true"/>
     <include file="changes/072_import_category_tree.sql" relativeToChangelogFile="true"/>
 
+    <!-- Después de la 070: usa supplier_catalog_items. Las siguientes van aquí abajo. -->
+    <include file="changes/144_pos_search_and_quantity.sql" relativeToChangelogFile="true"/>
+    <include file="changes/145_sale_units.sql" relativeToChangelogFile="true"/>
+    <include file="changes/146_product_loads.sql" relativeToChangelogFile="true"/>
+    <include file="changes/147_price_lists.sql" relativeToChangelogFile="true"/>
+    <include file="changes/148_quote_prices_include_tax.sql" relativeToChangelogFile="true"/>
+    <include file="changes/149_credit_and_stock_at_the_counter.sql" relativeToChangelogFile="true"/>
+    <include file="changes/150_fel_certification.sql" relativeToChangelogFile="true"/>
+    <include file="changes/151_fel_annulment_xml.sql" relativeToChangelogFile="true"/>
+
 </databaseChangeLog>

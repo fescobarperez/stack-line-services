@@ -78,6 +78,7 @@ public class ProductVariantService {
         return new ProductVariantDtos.Response(v.getId(),
                 p != null ? p.getId() : null, p != null ? p.getName() : null,
                 v.getAttributeType(), v.getAttributeValue(), v.getSku(), v.getPrice(),
-                v.getCost(), v.getStock(), v.getMinStock(), v.getActive());
+                v.getCost(), v.getStock(), v.getMinStock(), v.getActive(),
+                p != null && p.getCategory() != null ? p.getCategory().getName() : null);
     }
 }

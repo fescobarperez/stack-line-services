@@ -17,6 +17,8 @@ public interface SupplierRepository extends JpaRepository<Supplier, Long> {
 
     Optional<Supplier> findByIdAndCompanyId(Long id, Long companyId);
 
+    java.util.List<Supplier> findByCompanyIdAndIdIn(Long companyId, java.util.Collection<Long> ids);
+
     /** Sin paginar: para resolver nombres en bloque al comparar precios. */
     java.util.List<Supplier> findByCompanyId(Long companyId);
 }

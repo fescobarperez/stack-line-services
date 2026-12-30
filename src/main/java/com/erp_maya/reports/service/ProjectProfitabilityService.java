@@ -6,9 +6,11 @@ import com.erp_maya.project.dto.ProjectDtos;
 import com.erp_maya.project.repository.ProjectQuoteRepository;
 import com.erp_maya.project.repository.ProjectRepositories.Costs;
 import com.erp_maya.project.service.ProjectService;
+import com.erp_maya.quote.domain.Quote;
 import com.erp_maya.quote.repository.ChargeCategoryRepository;
 import com.erp_maya.quote.repository.QuoteChargeRepository;
 import com.erp_maya.quote.repository.QuoteRepository;
+import com.erp_maya.quote.service.QuoteChargeService;
 import com.erp_maya.receivable.domain.Payment;
 import com.erp_maya.receivable.repository.PaymentRepository;
 import com.erp_maya.reports.dto.ReportsDtos;
@@ -148,15 +150,14 @@ public class ProjectProfitabilityService {
                 acumula(partes, ETIQUETA_ORIGEN.getOrDefault(c.getSource(), "Otros"), c.getAmount());
             }
             for (var link : projectQuotes.findByCompanyIdAndProjectId(companyId, projectId)) {
-                boolean aprobada = quotes.findByIdAndCompanyId(link.getQuoteId(), companyId)
-                        .map(q -> q.getStatus() != null && APROBADAS.contains(q.getStatus().toLowerCase()))
-                        .orElse(Boolean.FALSE);
-                if (!aprobada) continue;
+                Quote cotizacion = quotes.findByIdAndCompanyId(link.getQuoteId(), companyId).orElse(null);
+                if (cotizacion == null || cotizacion.getStatus() == null
+                        || !APROBADAS.contains(cotizacion.getStatus().toLowerCase())) continue;
                 quoteCharges.findByCompanyIdAndQuoteIdOrderBySortOrderAsc(companyId, link.getQuoteId())
                         .forEach(cargo -> acumula(partes,
                                 cargo.getCategoryId() == null ? "Cargos sin clasificar"
                                         : nombreCategoria.getOrDefault(cargo.getCategoryId(), "Cargos sin clasificar"),
-                                cargo.getComputedAmount()));
+                                QuoteChargeService.sinIva(cargo.getComputedAmount(), cotizacion)));
             }
         }
         return partes.entrySet().stream()

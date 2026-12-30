@@ -1,26 +1,37 @@
 package com.erp_maya.fel.digifact;
 
+import com.erp_maya.fel.service.Dte;
+import com.erp_maya.fel.service.DteRules;
 import com.erp_maya.fel.service.NitGuatemala;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import io.micronaut.core.annotation.Nullable;
 import jakarta.inject.Singleton;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.math.BigDecimal;
+import java.net.ConnectException;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
@@ -28,8 +39,7 @@ import java.util.stream.Collectors;
  * documentación V2: https://documentacion.digifact.com/gt/api
  *
  * La dirección de cada ambiente viene en las credenciales: se registra en la
- * consola. Por ahora solo autentica y consulta NIT; la certificación sigue
- * simulada en FelService. El token JWT se guarda por credencial y se renueva cuando
+ * consola. El token JWT se guarda por credencial y se renueva cuando
  * Digifact responde 401 (la documentación no dice cuánto dura) o, por si
  * acaso, a las {@link #VIDA_MAXIMA_TOKEN}.
  */
@@ -40,15 +50,46 @@ public class DigifactClient {
     private static final Duration VIDA_MAXIMA_TOKEN = Duration.ofHours(8);
     private static final Duration TIEMPO_LLAMADA = Duration.ofSeconds(15);
 
+    // Su catálogo: https://documentacion.digifact.com/gt/guias/catalogo-errores-globales
+    private static final String REFERENCIA_REPETIDA = "BUS-003";
+    private static final String YA_ANULADO = "ANU-001";
+    /** Fallas de Digifact (INT) o de la SAT (GOV), o que lo certificaron y falló la entrega (DIS). */
+    private static final Pattern DE_ELLOS = Pattern.compile("^(INT|GOV|DIS)-");
+    /** La cuenta, la firma o la cuota: el documento está bien y sale igual cuando se arreglen. */
+    private static final Pattern DE_LA_CUENTA = Pattern.compile("^(ACC|FIR|COM)-");
+    private static final Pattern UUID_REGISTRADO = Pattern.compile("(?i)UUID\\s+([0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12})");
+    private static final Pattern MOTIVO = Pattern.compile("(?s)\\*{3,}\\s*Mensaje\\s*\\*{3,}(.*?)(?:Descripci[oó]n:|$)");
+    private static final DateTimeFormatter FECHA_LOCAL = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss");
+
     /** Lo necesario para autenticar en el ambiente de `url`. `nitEmisor` es el NIT de la empresa, sin rellenar. */
     public record Credenciales(String url, String nitEmisor, String usuario, String clave) {}
 
     public record Contribuyente(String nit, String nombre) {}
 
-    /** Digifact no respondió o respondió con error. El mensaje se puede mostrar. */
-    public static final class DigifactException extends RuntimeException {
+    /** Un DTE certificado, leído de su XML. Fechas en hora real, no en la de Guatemala. */
+    public record Certificado(String autorizacion, String serie, String numero, Instant emitido, Instant certificado,
+                              String emisorNit, String emisorNombre, String receptorId, String receptorNombre, BigDecimal total,
+                              @Nullable String certificadorNit, @Nullable String certificadorNombre,
+                              @Nullable String referencia, String xml) {}
+
+    /**
+     * Digifact no respondió o respondió con un error que no es del documento: no se
+     * sabe si lo certificó, o se puede volver a intentar igual. El mensaje se puede mostrar.
+     */
+    public static class DigifactException extends RuntimeException {
         public DigifactException(String mensaje) { super(mensaje); }
         public DigifactException(String mensaje, Throwable causa) { super(mensaje, causa); }
+    }
+
+    /** La SAT o Digifact no aceptan el documento como está: hay que corregirlo, no reintentarlo. */
+    public static final class RechazadoException extends DigifactException {
+        public RechazadoException(String mensaje) { super(mensaje); }
+    }
+
+    /** El documento no llegó a certificarse, y es seguro: no hubo conexión, o la cuenta no entró. Se reintenta igual. */
+    public static final class NoEnviadoException extends DigifactException {
+        public NoEnviadoException(String mensaje) { super(mensaje); }
+        public NoEnviadoException(String mensaje, Throwable causa) { super(mensaje, causa); }
     }
 
     private record Token(String valor, Instant obtenido) {}
@@ -70,7 +111,7 @@ public class DigifactClient {
     public Optional<Contribuyente> consultarNit(Credenciales c, String nit) {
         String consultado = NitGuatemala.normalizar(nit);
         String url = base(c) + "/Shared?COUNTRY=GT"
-                + "&TAXID=" + codificar(NitGuatemala.rellenar12(c.nitEmisor()))
+                + "&TAXID=" + codificar(nit12(c))
                 + "&DATA1=SHARED_GETINFONITcom"
                 + "&DATA2=" + codificar("NIT|" + consultado)
                 + "&USERNAME=" + codificar(usuarioCorto(c.usuario()));
@@ -89,15 +130,151 @@ public class DigifactClient {
         return Optional.of(new Contribuyente(nitRespuesta != null ? nitRespuesta : consultado, limpiarNombre(nombre)));
     }
 
+    // ── Certificar y anular ──────────────────────────────────────────────
+
+    /**
+     * Certifica un documento. Si Digifact ya lo había certificado con la misma
+     * referencia (se cortó la conexión antes de recibir la respuesta), devuelve ese.
+     *
+     * @throws RechazadoException si no lo aceptan; cualquier otra {@link DigifactException} se puede reintentar
+     */
+    public Certificado certificar(Credenciales c, Dte dte) {
+        String url = base(c) + "/v2/transform/nuc_json?TAXID=" + codificar(nit12(c)) + "&FORMAT=XML&USERNAME="
+                + codificar(usuarioCorto(c.usuario()));
+        JsonNode r = leer(exigirRespuesta(postConToken(c, url, Nuc.de(dte)), "certificar"));
+        String xml = decodificar(texto(campo(r, "responseData1")));
+        if (esUno(campo(r, "code")) && xml != null) return DteXml.leer(xml);
+
+        String error = primeroNoNulo(texto(campo(r, "codeError")), "");
+        String detalle = primeroNoNulo(texto(campo(r, "description")), "");
+        if (error.equals(REFERENCIA_REPETIDA) || detalle.contains("ya ha sido registrado bajo el UUID")) {
+            Matcher m = UUID_REGISTRADO.matcher(detalle);
+            if (!m.find()) throw new DigifactException(mensaje(r));
+            Certificado previo = consultar(c, m.group(1));
+            if (previo.referencia() != null && !previo.referencia().equalsIgnoreCase(dte.referencia())) {
+                throw new DigifactException("Digifact devolvió otro documento al buscar la referencia de este.");
+            }
+            return previo;
+        }
+        if (esUno(campo(r, "code"))) throw new DigifactException("Digifact aceptó el documento pero no lo devolvió.");
+        if (DE_LA_CUENTA.matcher(error).find()) throw new NoEnviadoException(mensaje(r));
+        if (DE_ELLOS.matcher(error).find()) throw new DigifactException(mensaje(r));
+        throw new RechazadoException(mensaje(r));
+    }
+
+    /** Un documento ya certificado, por su número de autorización. */
+    public Certificado consultar(Credenciales c, String autorizacion) {
+        String xml = decodificar(texto(campo(documento(c, autorizacion, "XML"), "ResponseData1")));
+        if (xml == null) throw new DigifactException("Digifact no encontró el documento " + autorizacion + ".");
+        return DteXml.leer(xml);
+    }
+
+    /** La representación gráfica del certificador. */
+    public byte[] pdf(Credenciales c, String autorizacion) {
+        String pdf = texto(campo(documento(c, autorizacion, "PDF"), "ResponseData3"));
+        if (pdf == null) throw new DigifactException("Digifact no devolvió el PDF del documento.");
+        return Base64.getMimeDecoder().decode(pdf);
+    }
+
+    private @Nullable JsonNode documento(Credenciales c, String autorizacion, String formato) {
+        String url = base(c) + "/GetDocument?AUTHNUMBER=" + codificar(autorizacion) + "&TAXID=" + codificar(nit12(c))
+                + "&FORMAT=" + formato + "&USERNAME=" + codificar(usuarioCorto(c.usuario()));
+        JsonNode filas = campo(leer(exigirRespuesta(getConToken(c, url), "consultar el documento")), "RESPONSE");
+        return filas == null || !filas.isArray() || filas.isEmpty() ? null : filas.get(0);
+    }
+
+    /**
+     * Anula un documento ante la SAT. Uno que ya estaba anulado cuenta como hecho:
+     * es lo que se ve al repetir una anulación cuya respuesta no llegó.
+     *
+     * @return el documento de anulación firmado; vacío si no lo devolvieron, que no deshace lo anulado
+     */
+    public Optional<String> anular(Credenciales c, String autorizacion, String receptor, Instant emitido, String motivo) {
+        JsonNode r = leer(exigirRespuesta(postConToken(c, base(c) + "/CancelFelGT", Map.of(
+                "Taxid", nitDeLaCuenta(c.usuario(), c.nitEmisor()),
+                "Autorizacion", autorizacion,
+                "IdReceptor", receptor,
+                "FechaEmisionDocumentoAnular", FECHA_LOCAL.format(emitido.atZone(DteRules.GUATEMALA)),
+                "MotivoAnulacion", motivo,
+                "Username", usuarioCorto(c.usuario()))), "anular"));
+        if (!esUno(primeroNoNulo(campo(r, "Codigo"), campo(r, "code"))) && !YA_ANULADO.equals(texto(campo(r, "codeError")))) {
+            throw new RechazadoException(mensaje(r));
+        }
+        String xml = null;
+        try {
+            xml = decodificar(texto(campo(r, "ResponseDATA1")));
+        } catch (IllegalArgumentException e) {
+            // Ilegible: se dice abajo, igual que si no viniera.
+        }
+        if (xml != null && xml.contains("GTAnulacionDocumento")) return Optional.of(xml);
+        LOG.warn("El DTE {} quedó anulado, pero Digifact no devolvió su documento de anulación", autorizacion);
+        return Optional.empty();
+    }
+
+    /**
+     * Lo que se le puede decir a una persona. El motivo de la SAT viene dentro de
+     * «description», entre «Mensaje» y «Descripción»; lo demás es información técnica.
+     */
+    static String mensaje(JsonNode r) {
+        String detalle = texto(campo(r, "description"));
+        if (detalle != null) {
+            Matcher m = MOTIVO.matcher(detalle);
+            String motivo = m.find() ? m.group(1).trim().replaceAll("^Regla\\s+", "").replaceAll("[;\\s]+$", "").replaceAll("\\s+", " ") : "";
+            if (!motivo.isEmpty()) return motivo;
+        }
+        for (String k : new String[] {"messageGlobal", "Mensaje", "message", "descriptionGlobal"}) {
+            String t = texto(campo(r, k));
+            if (t != null) return t;
+        }
+        return "Digifact no dijo por qué.";
+    }
+
+    /** El cuerpo de una respuesta HTTP 200; con cualquier otra no se sabe qué pasó con el documento. */
+    private String exigirRespuesta(HttpResponse<String> r, String que) {
+        if (r.statusCode() / 100 == 2) return r.body();
+        throw new DigifactException("Digifact respondió HTTP " + r.statusCode() + " al " + que + detalle(r.body()));
+    }
+
+    private static boolean esUno(@Nullable JsonNode n) {
+        return n != null && "1".equals(n.asText().trim());
+    }
+
+    private static <T> T primeroNoNulo(T a, T b) {
+        return a != null ? a : b;
+    }
+
+    private static @Nullable String decodificar(@Nullable String base64) {
+        return base64 == null ? null : new String(Base64.getMimeDecoder().decode(base64), StandardCharsets.UTF_8);
+    }
+
     // ── Token ────────────────────────────────────────────────────────────
 
     private HttpResponse<String> getConToken(Credenciales c, String url) {
-        HttpResponse<String> r = enviar(get(url, token(c)));
+        return conToken(c, token -> get(url, token));
+    }
+
+    private HttpResponse<String> postConToken(Credenciales c, String url, Object cuerpo) {
+        String texto;
+        try {
+            texto = json.writeValueAsString(cuerpo);
+        } catch (IOException e) {
+            throw new DigifactException("No se pudo armar el documento para Digifact", e);
+        }
+        return conToken(c, token -> HttpRequest.newBuilder(URI.create(url))
+                .timeout(TIEMPO_LLAMADA)
+                .header("Authorization", token)
+                .header("Content-Type", "application/json")
+                .POST(HttpRequest.BodyPublishers.ofString(texto, StandardCharsets.UTF_8))
+                .build());
+    }
+
+    private HttpResponse<String> conToken(Credenciales c, Function<String, HttpRequest> pedido) {
+        HttpResponse<String> r = enviar(pedido.apply(token(c)));
         if (r.statusCode() == 401) {
             // Token vencido: uno nuevo y un solo reintento. Un segundo 401 ya
             // no es de vencimiento.
             tokens.remove(llave(c));
-            r = enviar(get(url, token(c)));
+            r = enviar(pedido.apply(token(c)));
         }
         return r;
     }
@@ -122,7 +299,7 @@ public class DigifactClient {
                 .build();
         HttpResponse<String> r = enviar(pedido);
         if (r.statusCode() == 401 || r.statusCode() == 403) {
-            throw new DigifactException("Digifact rechazó el usuario o la contraseña (HTTP " + r.statusCode() + ").");
+            throw new NoEnviadoException("Digifact rechazó el usuario o la contraseña (HTTP " + r.statusCode() + ").");
         }
         if (r.statusCode() / 100 != 2) {
             throw new DigifactException("Digifact respondió HTTP " + r.statusCode() + " al autenticar" + detalle(r.body()));
@@ -133,22 +310,34 @@ public class DigifactClient {
         return valor;
     }
 
-    /**
-     * Digifact pide el usuario como GT.<NIT a 12>.<usuario>. Si ya viene así
-     * (hay quien copia el texto completo del correo de credenciales), se usa
-     * tal cual.
-     */
+    /** Digifact pide el usuario como GT.<NIT a 12>.<usuario>. */
     static String usuarioCompleto(Credenciales c) {
-        String u = c.usuario().trim();
-        if (u.toUpperCase().startsWith("GT.")) return u;
-        return "GT." + NitGuatemala.rellenar12(c.nitEmisor()) + "." + u;
+        return "GT." + nit12(c) + "." + usuarioCorto(c.usuario());
+    }
+
+    private static String nit12(Credenciales c) {
+        return NitGuatemala.rellenar12(nitDeLaCuenta(c.usuario(), c.nitEmisor()));
+    }
+
+    /**
+     * El NIT dueño de la cuenta: el de la empresa, salvo que el usuario ya traiga el suyo. En pruebas Digifact da
+     * cuentas de un NIT genérico, y pedir con otro es no tener permiso.
+     */
+    public static @Nullable String nitDeLaCuenta(@Nullable String usuario, @Nullable String nitEmpresa) {
+        String[] partes = partes(usuario);
+        return partes == null ? nitEmpresa : NitGuatemala.normalizar(partes[1]).replaceFirst("^0+(?=.)", "");
     }
 
     /** El parámetro USERNAME lleva solo el usuario, sin el prefijo GT.<NIT>. */
     static String usuarioCorto(String usuario) {
-        String u = usuario.trim();
-        if (!u.toUpperCase().startsWith("GT.")) return u;
-        return u.substring(u.lastIndexOf('.') + 1);
+        String[] partes = partes(usuario);
+        return partes == null ? usuario.trim() : partes[2];
+    }
+
+    /** GT, NIT y usuario, si viene completo (hay quien copia el texto del correo de credenciales); si no, null. */
+    private static @Nullable String[] partes(@Nullable String usuario) {
+        String[] p = usuario == null ? new String[0] : usuario.trim().split("\\.", 3);
+        return p.length == 3 && p[0].equalsIgnoreCase("GT") ? p : null;
     }
 
     /**
@@ -188,6 +377,9 @@ public class DigifactClient {
     private HttpResponse<String> enviar(HttpRequest pedido) {
         try {
             return http.send(pedido, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        } catch (ConnectException | HttpConnectTimeoutException e) {
+            LOG.warn("No hay conexión con Digifact: {}", e.toString());
+            throw new NoEnviadoException("No se pudo conectar con Digifact. Intenta de nuevo en unos minutos.", e);
         } catch (IOException e) {
             LOG.warn("Digifact no respondió: {}", e.toString());
             throw new DigifactException("No se pudo conectar con Digifact. Intenta de nuevo en unos minutos.", e);

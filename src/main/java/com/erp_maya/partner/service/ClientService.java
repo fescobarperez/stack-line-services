@@ -7,6 +7,10 @@ import com.erp_maya.partner.dto.ClientDtos;
 import com.erp_maya.partner.repository.ClientRepository;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
+import com.erp_maya.pricing.domain.PriceList;
+import com.erp_maya.pricing.repository.PriceListRepository;
+import com.erp_maya.pricing.service.PriceService;
+import com.erp_maya.security.permission.RolePermissions;
 import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.Pageable;
@@ -17,9 +21,12 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 @Singleton
 public class ClientService {
@@ -28,13 +35,20 @@ public class ClientService {
     static final Set<String> ESTADOS = Set.of("active", "inactive", ClientCreditPolicy.BLOQUEADO);
 
     private final ClientRepository repository;
+    /** El permiso de cambiar la lista de precios de un cliente. No basta con editar clientes: rebaja todo lo que compre. */
+    static final List<String> CAMBIA_LISTA = List.of("pricelists|editar");
+
     private final ClientBalanceRepository balances;
+    private final PriceListRepository priceLists;
+    private final PriceService prices;
     private final TenantContext tenant;
 
-    public ClientService(ClientRepository repository, ClientBalanceRepository balances,
-                         TenantContext tenant) {
+    public ClientService(ClientRepository repository, ClientBalanceRepository balances, PriceListRepository priceLists,
+                         PriceService prices, TenantContext tenant) {
         this.repository = repository;
         this.balances = balances;
+        this.priceLists = priceLists;
+        this.prices = prices;
         this.tenant = tenant;
     }
 
@@ -53,7 +67,9 @@ public class ClientService {
                     : repository.buscarPorNombreONit(companyId, p.nombre(), p.nit(), pageable);
         }
         Map<Long, BigDecimal> saldos = balanceMap(companyId);
-        return page.map(c -> toResponse(c, saldos.get(c.getId())));
+        Map<Long, ClientDtos.PriceListRef> listas = page.getContent().stream().allMatch(c -> c.getPriceListId() == null) ? Map.of()
+                : priceLists.findByCompanyIdOrderByName(companyId).stream().collect(Collectors.toMap(PriceList::getId, this::ref));
+        return page.map(c -> toResponse(c, saldos.get(c.getId()), c.getPriceListId() == null ? null : listas.get(c.getPriceListId())));
     }
 
     /** Patrones LIKE de la búsqueda. {@code nit} es null si lo escrito no puede ser un NIT. */
@@ -115,8 +131,8 @@ public class ClientService {
     }
 
     @Transactional
-    public ClientDtos.Response create(ClientDtos.Request req) {
-        return crear(req, true);
+    public ClientDtos.Response create(ClientDtos.Request req, Set<String> permisos) {
+        return crear(req, true, permisos);
     }
 
     /**
@@ -125,35 +141,51 @@ public class ClientService {
      */
     @Transactional
     public ClientDtos.Response createForPatient(ClientDtos.Request req) {
-        return crear(req, false);
+        return crear(req, false, Set.of());
     }
 
-    private ClientDtos.Response crear(ClientDtos.Request req, boolean nitUnico) {
+    private ClientDtos.Response crear(ClientDtos.Request req, boolean nitUnico, Set<String> permisos) {
         if (nitUnico) exigirNitLibre(req.nit(), null);
         Client c = new Client();
         c.setCompanyId(tenant.getCompanyId());
         apply(c, req);
+        cambiarLista(c, req.priceListId(), permisos);
         return withBalance(repository.save(c));
     }
 
     @Transactional
-    public ClientDtos.Response update(Long id, ClientDtos.Request req) {
-        return actualizar(id, req, true);
+    public ClientDtos.Response update(Long id, ClientDtos.Request req, Set<String> permisos) {
+        return actualizar(id, req, true, permisos);
     }
 
     /** Ver {@link #createForPatient}. */
     @Transactional
     public ClientDtos.Response updateForPatient(Long id, ClientDtos.Request req) {
-        return actualizar(id, req, false);
+        return actualizar(id, req, false, Set.of());
     }
 
-    private ClientDtos.Response actualizar(Long id, ClientDtos.Request req, boolean nitUnico) {
+    private ClientDtos.Response actualizar(Long id, ClientDtos.Request req, boolean nitUnico, Set<String> permisos) {
         Client c = find(id);
         // Solo si cambia: los que ya estaban repetidos se tienen que poder editar.
         String nuevo = normalizarNit(req.nit());
-        if (nitUnico && !java.util.Objects.equals(nuevo, normalizarNit(c.getNit()))) exigirNitLibre(req.nit(), id);
+        if (nitUnico && !Objects.equals(nuevo, normalizarNit(c.getNit()))) exigirNitLibre(req.nit(), id);
         apply(c, req);
+        cambiarLista(c, req.priceListId(), permisos);
         return withBalance(repository.update(c));
+    }
+
+    /** Nulo la conserva y 0 la quita (ver ClientDtos.Request). */
+    private void cambiarLista(Client c, @Nullable Long pedida, Set<String> permisos) {
+        if (pedida == null) return;
+        Long nueva = pedida == 0 ? null : pedida;
+        if (Objects.equals(nueva, c.getPriceListId())) return;
+        if (!RolePermissions.allows(permisos, CAMBIA_LISTA)) {
+            throw new IllegalStateException("Para cambiar la lista de precios de un cliente hace falta permiso de modificar en Listas de precios.");
+        }
+        if (nueva != null && priceLists.findByIdAndCompanyId(nueva, c.getCompanyId()).isEmpty()) {
+            throw new ResourceNotFoundException("Lista de precios " + nueva + " no encontrada");
+        }
+        c.setPriceListId(nueva);
     }
 
     /** Dos fichas con el mismo NIT parten en dos el saldo y las compras de la misma persona. */
@@ -225,16 +257,22 @@ public class ClientService {
      * El saldo no vive en el cliente: se deriva de ventas a crédito y abonos
      * (ver la 046). Se pasa aparte para no obligar a una consulta por fila.
      */
-    private static ClientDtos.Response toResponse(Client c, BigDecimal balance) {
+    private static ClientDtos.Response toResponse(Client c, BigDecimal balance, @Nullable ClientDtos.PriceListRef lista) {
         return new ClientDtos.Response(c.getId(), c.getName(), c.getNit(), c.getClientType(),
                 c.getAddress(), c.getPhone(), c.getEmail(), c.getCreditLimit(),
                 c.getPaymentTerms(), balance != null ? balance : BigDecimal.ZERO,
-                c.getOpeningBalance(), c.getStatus(), c.getNotes(), c.getBirthDate(), c.getCreatedAt());
+                c.getOpeningBalance(), c.getStatus(), c.getNotes(), c.getBirthDate(), c.getCreatedAt(), lista);
     }
 
     private ClientDtos.Response withBalance(Client c) {
         return toResponse(c, balances.findById(c.getId())
-                .map(ClientBalance::getBalance).orElse(BigDecimal.ZERO));
+                .map(ClientBalance::getBalance).orElse(BigDecimal.ZERO),
+                c.getPriceListId() == null ? null
+                        : priceLists.findByIdAndCompanyId(c.getPriceListId(), c.getCompanyId()).map(this::ref).orElse(null));
+    }
+
+    private ClientDtos.PriceListRef ref(PriceList l) {
+        return new ClientDtos.PriceListRef(l.getId(), l.getName(), prices.aplica(l));
     }
 
     private Map<Long, BigDecimal> balanceMap(Long companyId) {

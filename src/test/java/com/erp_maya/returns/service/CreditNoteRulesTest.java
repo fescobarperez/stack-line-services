@@ -137,4 +137,28 @@ class CreditNoteRulesTest {
     private static void igual(String esperado, BigDecimal real) {
         assertEquals(0, n(esperado).compareTo(real), "esperaba " + esperado + " y dio " + real);
     }
+
+    /** 2 quintales son 200 libras: el importe va por quintal y la existencia por libra. */
+    @Test
+    void seDevuelveEnLaUnidadVendida() {
+        Vendido v = new Vendido(1L, "Clavo", 1L, n("2"), n("1180"), n("0"), "Quintal", n("200"), n("0"));
+        Nota nota = CreditNoteRules.calcular(DEVOLUCION, List.of(v), n("1180"), n("0"), IVA, List.of(new Pedido(1L, n("1"))), null);
+        assertEquals(0, n("590").compareTo(nota.total()));
+        assertEquals(0, n("100").compareTo(nota.renglones().get(0).existencia()));
+        assertEquals(0, n("50").compareTo(CreditNoteRules.existencia(v, n("0.5"))));
+        assertThrows(IllegalStateException.class, () -> CreditNoteRules.calcular(DEVOLUCION, List.of(v), n("1180"), n("0"), IVA,
+                List.of(new Pedido(1L, n("0.0001"))), null), "la existencia guarda tres decimales");
+    }
+
+    /** Una pulgada son 0.0254 metros: de una en una se redondea, pero al final vuelve todo lo que salió. */
+    @Test
+    void laUltimaDevolucionRegresaLoQueFalte() {
+        BigDecimal salio = n("0.076");   // 3 × 0.0254 = 0.0762
+        BigDecimal regresado = n("0");
+        for (int i = 0; i < 3; i++) {
+            Vendido v = new Vendido(1L, "Perfil", 1L, n("3"), n("30"), new BigDecimal(i), "Pulgada", salio, regresado);
+            regresado = regresado.add(CreditNoteRules.existencia(v, BigDecimal.ONE));
+        }
+        assertEquals(0, salio.compareTo(regresado));
+    }
 }

@@ -17,7 +17,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.*;
-import java.util.stream.Collectors;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 /**
@@ -31,6 +31,9 @@ import java.util.stream.Stream;
  * YA REPARTIDO POR RENGLÓN: las promociones de carrito (monto fijo, mínimo de
  * compra, combo) se prorratean proporcionalmente entre las líneas elegibles,
  * que es lo que permite guardar `sale_items.discount` y `promotion_id`.
+ *
+ * Un producto puede ir en dos renglones: 1 quintal y 15 libras. Por dentro cada
+ * renglón es su posición en el carrito, no su producto.
  */
 @Singleton
 public class PromotionEngineService {
@@ -64,24 +67,35 @@ public class PromotionEngineService {
     }
 
     /**
-     * Lo más que las promociones de hoy pueden rebajar de cada producto: con esto
-     * el ERP comprueba que un descuento que dice ser de promoción lo sea.
+     * Lo más que las promociones de hoy pueden rebajar de cada renglón, en el orden en
+     * que vienen: con esto el ERP comprueba que un descuento que dice ser de promoción lo sea.
      *
      * No mira el tipo de cliente, porque se elige en la caja y la venta no lo
      * guarda, y acepta la que terminó hace menos de una hora: el carrito se
      * armó con ella vigente.
      */
     @Transactional
-    public Map<Long, BigDecimal> maximoPorProducto(ApplyRequest req) {
-        return maximoPorProducto(req, LocalDate.now(), LocalTime.now());
+    public List<BigDecimal> maximoPorRenglon(ApplyRequest req) {
+        return maximoPorRenglon(req, LocalDate.now(), LocalTime.now());
     }
 
     @Transactional
-    Map<Long, BigDecimal> maximoPorProducto(ApplyRequest req, LocalDate today, LocalTime now) {
+    List<BigDecimal> maximoPorRenglon(ApplyRequest req, LocalDate today, LocalTime now) {
         List<Promotion> promos = vigentes(req.branchId(), today)
                 .filter(p -> matchesHour(p, now) || matchesHour(p, now.minusHours(1))).toList();
-        return calcular(req.items(), promos).lines().stream()
-                .collect(Collectors.toMap(LineDiscount::productId, LineDiscount::discount, BigDecimal::max));
+        return calcular(req.items(), promos).lines().stream().map(LineDiscount::discount).toList();
+    }
+
+    /** Un renglón del carrito y su posición, que es como se reparte el descuento. */
+    private record Linea(int pos, CartItem item) {
+
+        BigDecimal importe() { return item.unitPrice().multiply(item.quantity()); }
+
+        /**
+         * En la unidad del producto. «Precio especial» y «lleva 3, paga 2» se configuran para
+         * ella: Q 6 la libra no es el precio del quintal, ni un 3x2 en cervezas regala una caja.
+         */
+        boolean enSuUnidad() { return item.saleUnitId() == null; }
     }
 
     private ApplyResponse calcular(List<CartItem> items, List<Promotion> promos) {
@@ -91,45 +105,48 @@ public class PromotionEngineService {
                 .map(i -> i.unitPrice().multiply(i.quantity()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
+        List<Linea> lineas = new ArrayList<>();
+        for (int k = 0; k < items.size(); k++) lineas.add(new Linea(k, items.get(k)));
+
         // Descuento acumulado por renglón y quién lo aportó.
-        Map<Long, BigDecimal> perLine = new LinkedHashMap<>();
-        Map<Long, BigDecimal> topContributor = new HashMap<>();   // productId -> mayor aporte
-        Map<Long, Long> linePromotion = new HashMap<>();          // productId -> promotionId
+        Map<Integer, BigDecimal> perLine = new HashMap<>();
+        Map<Integer, BigDecimal> topContributor = new HashMap<>();   // renglón -> mayor aporte
+        Map<Integer, Long> linePromotion = new HashMap<>();          // renglón -> promotionId
         List<AppliedPromotion> applied = new ArrayList<>();
 
         List<Category> arbol = categories.findByCompanyId(tenant.getCompanyId());
         for (Promotion p : promos) {
             Set<String> deCategoria = CategoryTree.nombresConSubcategorias(arbol, p.getCategory());
-            Map<Long, BigDecimal> share = switch (String.valueOf(p.getPromoType())) {
-                case "pct_desc"   -> pctDesc(p, items, deCategoria);
-                case "nxm"        -> nxm(p, items, deCategoria);
-                case "precio_esp" -> specialPrice(p, items);
-                case "monto_fijo" -> spread(p.getValue(), items, i -> alcanza(p, i, deCategoria));
+            Map<Integer, BigDecimal> share = switch (String.valueOf(p.getPromoType())) {
+                case "pct_desc"   -> pctDesc(p, lineas, deCategoria);
+                case "nxm"        -> nxm(p, lineas, deCategoria);
+                case "precio_esp" -> specialPrice(p, lineas);
+                case "monto_fijo" -> spread(p.getValue(), lineas, l -> alcanza(p, l.item(), deCategoria));
                 // El mínimo es del ticket entero; lo que se rebaja, solo de lo que alcanza.
                 case "min_compra" -> subtotal.compareTo(nz(p.getMinCompra())) >= 0
-                        ? spread(p.getValue(), items, i -> alcanza(p, i, deCategoria)) : Map.of();
-                case "combo"      -> combo(p, items);
+                        ? spread(p.getValue(), lineas, l -> alcanza(p, l.item(), deCategoria)) : Map.of();
+                case "combo"      -> combo(p, lineas);
                 default           -> Map.of();
             };
             BigDecimal total = share.values().stream().reduce(BigDecimal.ZERO, BigDecimal::add);
             if (total.signum() <= 0) continue;
 
             applied.add(new AppliedPromotion(p.getId(), p.getName(), label(p), total));
-            share.forEach((productId, amount) -> {
-                perLine.merge(productId, amount, BigDecimal::add);
+            share.forEach((linea, amount) -> {
+                perLine.merge(linea, amount, BigDecimal::add);
                 // sale_items guarda UNA promoción por renglón: se conserva la que
                 // más aportó. El detalle completo queda en promotion_usage.
-                if (amount.compareTo(topContributor.getOrDefault(productId, BigDecimal.ZERO)) > 0) {
-                    topContributor.put(productId, amount);
-                    linePromotion.put(productId, p.getId());
+                if (amount.compareTo(topContributor.getOrDefault(linea, BigDecimal.ZERO)) > 0) {
+                    topContributor.put(linea, amount);
+                    linePromotion.put(linea, p.getId());
                 }
             });
         }
 
-        List<LineDiscount> lines = items.stream()
-                .map(i -> new LineDiscount(i.productId(),
-                        perLine.getOrDefault(i.productId(), BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP),
-                        linePromotion.get(i.productId())))
+        List<LineDiscount> lines = lineas.stream()
+                .map(l -> new LineDiscount(l.item().productId(),
+                        perLine.getOrDefault(l.pos(), BigDecimal.ZERO).setScale(2, RoundingMode.HALF_UP),
+                        linePromotion.get(l.pos()), l.item().saleUnitId()))
                 .toList();
         BigDecimal totalDiscount = lines.stream()
                 .map(LineDiscount::discount).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -190,13 +207,12 @@ public class PromotionEngineService {
     }
 
     // ── Cálculo por tipo ─────────────────────────────────────────────────
-    private static Map<Long, BigDecimal> pctDesc(Promotion p, List<CartItem> items, Set<String> deCategoria) {
+    private static Map<Integer, BigDecimal> pctDesc(Promotion p, List<Linea> lineas, Set<String> deCategoria) {
         BigDecimal pct = nz(p.getValue());
-        Map<Long, BigDecimal> out = new LinkedHashMap<>();
-        for (CartItem i : items) {
-            if (!alcanza(p, i, deCategoria)) continue;
-            BigDecimal base = i.unitPrice().multiply(i.quantity());
-            out.put(i.productId(), base.multiply(pct).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP));
+        Map<Integer, BigDecimal> out = new LinkedHashMap<>();
+        for (Linea l : lineas) {
+            if (!alcanza(p, l.item(), deCategoria)) continue;
+            out.put(l.pos(), l.importe().multiply(pct).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP));
         }
         return out;
     }
@@ -219,14 +235,15 @@ public class PromotionEngineService {
      * Lleva N y paga M: en un 3x2, de cada tres se regala una. Sin producto ni
      * categoría no se aplica a nada; un 2x1 de toda la tienda no se pone sin querer.
      */
-    private static Map<Long, BigDecimal> nxm(Promotion p, List<CartItem> items, Set<String> deCategoria) {
+    private static Map<Integer, BigDecimal> nxm(Promotion p, List<Linea> lineas, Set<String> deCategoria) {
         if (!nxmValido(p) || !conTexto(p.getProduct()) && deCategoria.isEmpty()) return Map.of();
-        Map<Long, BigDecimal> out = new LinkedHashMap<>();
-        for (CartItem i : items) {
-            if (!alcanza(p, i, deCategoria)) continue;
+        Map<Integer, BigDecimal> out = new LinkedHashMap<>();
+        for (Linea l : lineas) {
+            CartItem i = l.item();
+            if (!l.enSuUnidad() || !alcanza(p, i, deCategoria)) continue;
             int qty = i.quantity().intValue();
             int free = (qty / p.getNxmN()) * (p.getNxmN() - p.getNxmM());
-            if (free > 0) out.put(i.productId(), i.unitPrice().multiply(BigDecimal.valueOf(free)));
+            if (free > 0) out.put(l.pos(), i.unitPrice().multiply(BigDecimal.valueOf(free)));
         }
         return out;
     }
@@ -236,25 +253,24 @@ public class PromotionEngineService {
         return p.getNxmN() != null && p.getNxmM() != null && p.getNxmM() >= 1 && p.getNxmM() < p.getNxmN();
     }
 
-    private static Map<Long, BigDecimal> specialPrice(Promotion p, List<CartItem> items) {
+    private static Map<Integer, BigDecimal> specialPrice(Promotion p, List<Linea> lineas) {
         if (!conTexto(p.getProduct())) return Map.of();
-        Map<Long, BigDecimal> out = new LinkedHashMap<>();
-        for (CartItem i : items) {
-            if (!alcanza(p, i, Set.of())) continue;
+        Map<Integer, BigDecimal> out = new LinkedHashMap<>();
+        for (Linea l : lineas) {
+            CartItem i = l.item();
+            if (!l.enSuUnidad() || !alcanza(p, i, Set.of())) continue;
             BigDecimal diff = i.unitPrice().subtract(nz(p.getValue()));
-            if (diff.signum() > 0) out.put(i.productId(), diff.multiply(i.quantity()));
+            if (diff.signum() > 0) out.put(l.pos(), diff.multiply(i.quantity()));
         }
         return out;
     }
 
-    private static Map<Long, BigDecimal> combo(Promotion p, List<CartItem> items) {
-        List<CartItem> inCombo = conTexto(p.getProduct()) ? delCombo(p.getProduct(), items) : List.of();
+    private static Map<Integer, BigDecimal> combo(Promotion p, List<Linea> lineas) {
+        List<Linea> inCombo = conTexto(p.getProduct()) ? delCombo(p.getProduct(), lineas) : List.of();
         if (inCombo.isEmpty()) return Map.of();
-        BigDecimal base = inCombo.stream()
-                .map(i -> i.unitPrice().multiply(i.quantity()))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal base = inCombo.stream().map(Linea::importe).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal total = base.multiply(nz(p.getValue())).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
-        return spread(total, inCombo, i -> true);
+        return spread(total, inCombo, l -> true);
     }
 
     /**
@@ -262,8 +278,8 @@ public class PromotionEngineService {
      * buscan los nombres del carrito en vez de partir por comas, porque hay
      * productos que las llevan en el nombre.
      */
-    private static List<CartItem> delCombo(String productos, List<CartItem> items) {
-        List<String> nombres = items.stream().map(i -> nombre(i).toLowerCase()).filter(n -> !n.isEmpty())
+    private static List<Linea> delCombo(String productos, List<Linea> lineas) {
+        List<String> nombres = lineas.stream().map(l -> nombre(l.item()).toLowerCase()).filter(n -> !n.isEmpty())
                 .sorted(Comparator.comparingInt(String::length).reversed()).toList();
         Set<String> estan = new HashSet<>();
         String resto = productos.trim().toLowerCase();
@@ -276,7 +292,7 @@ public class PromotionEngineService {
             resto = r.substring(n.get().length()).stripLeading();
             if (resto.startsWith(",")) resto = resto.substring(1).stripLeading();
         }
-        return items.stream().filter(i -> estan.contains(nombre(i).toLowerCase())).toList();
+        return lineas.stream().filter(l -> estan.contains(nombre(l.item()).toLowerCase())).toList();
     }
 
     /**
@@ -284,30 +300,26 @@ public class PromotionEngineService {
      * importe. Sin esto no se podría anotar en `sale_items` a qué línea
      * corresponde cada quetzal descontado.
      */
-    private static Map<Long, BigDecimal> spread(BigDecimal amount, List<CartItem> items,
-                                                java.util.function.Predicate<CartItem> filter) {
+    private static Map<Integer, BigDecimal> spread(BigDecimal amount, List<Linea> lineas, Predicate<Linea> filter) {
         BigDecimal total = nz(amount);
         if (total.signum() <= 0) return Map.of();
-        List<CartItem> target = items.stream().filter(filter).toList();
-        BigDecimal base = target.stream()
-                .map(i -> i.unitPrice().multiply(i.quantity()))
-                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        List<Linea> target = lineas.stream().filter(filter).toList();
+        BigDecimal base = target.stream().map(Linea::importe).reduce(BigDecimal.ZERO, BigDecimal::add);
         if (base.signum() <= 0) return Map.of();
         if (total.compareTo(base) > 0) total = base;   // nunca más que lo que vale
 
-        Map<Long, BigDecimal> out = new LinkedHashMap<>();
+        Map<Integer, BigDecimal> out = new LinkedHashMap<>();
         BigDecimal assigned = BigDecimal.ZERO;
         for (int k = 0; k < target.size(); k++) {
-            CartItem i = target.get(k);
+            Linea l = target.get(k);
             BigDecimal share;
             if (k == target.size() - 1) {
                 share = total.subtract(assigned);       // el último absorbe el redondeo
             } else {
-                share = i.unitPrice().multiply(i.quantity())
-                        .multiply(total).divide(base, 2, RoundingMode.HALF_UP);
+                share = l.importe().multiply(total).divide(base, 2, RoundingMode.HALF_UP);
                 assigned = assigned.add(share);
             }
-            out.put(i.productId(), share);
+            out.put(l.pos(), share);
         }
         return out;
     }

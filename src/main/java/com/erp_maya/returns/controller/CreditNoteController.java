@@ -1,5 +1,6 @@
 package com.erp_maya.returns.controller;
 
+import com.erp_maya.fel.service.FelService;
 import com.erp_maya.returns.dto.CreditNoteDtos;
 import com.erp_maya.returns.service.CreditNoteService;
 import io.micronaut.data.model.Page;
@@ -13,6 +14,8 @@ import io.micronaut.http.annotation.Post;
 import io.micronaut.http.annotation.Put;
 import io.micronaut.http.annotation.QueryValue;
 import io.micronaut.http.annotation.Status;
+import io.micronaut.scheduling.TaskExecutors;
+import io.micronaut.scheduling.annotation.ExecuteOn;
 import io.micronaut.security.authentication.Authentication;
 import jakarta.validation.Valid;
 
@@ -22,9 +25,11 @@ import java.util.List;
 public class CreditNoteController {
 
     private final CreditNoteService service;
+    private final FelService fel;
 
-    public CreditNoteController(CreditNoteService service) {
+    public CreditNoteController(CreditNoteService service, FelService fel) {
         this.service = service;
+        this.fel = fel;
     }
 
     @Get
@@ -57,7 +62,11 @@ public class CreditNoteController {
     }
 
     @Put("/{id}/fel")
+    @ExecuteOn(TaskExecutors.BLOCKING)
     public CreditNoteDtos.Response retryFel(Long id, @Nullable @Body CreditNoteDtos.FelRequest request) {
+        Long documento = service.documentOf(id);
+        // Fuera de la transacción de la nota: espera al certificador, que guarda en ella cómo quedó.
+        if (documento != null && fel.reenviarDeVenta(documento)) return service.get(id);
         return service.retryFel(id, request);
     }
 

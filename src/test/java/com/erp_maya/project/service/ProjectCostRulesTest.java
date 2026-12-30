@@ -278,7 +278,7 @@ class ProjectCostRulesTest {
                     nuevo.setId((long) kardex.size());
                     return nuevo;
                 }),
-                null, null, null, null, null, null, null, null, tenant());
+                null, null, null, repo(ProductRepository.class, (m, a) -> List.of()), null, null, null, null, tenant());
         PostingService contabilidad = new PostingService(null, null, null, null, null, null) {
             @Override public JournalEntry postCase(PostingCase caso, String tipo, Long id, LocalDate dia, String desc, String ref,
                                                    String tercero, Map<String, BigDecimal> montos, Long cuenta, Long centro) {

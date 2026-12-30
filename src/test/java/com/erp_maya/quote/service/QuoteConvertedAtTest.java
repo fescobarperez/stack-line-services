@@ -44,7 +44,7 @@ class QuoteConvertedAtTest {
         TenantContext tenant = new TenantContext();
         tenant.setCompanyId(7L);
         return new QuoteService(falso(QuoteRepository.class), falso(QuoteHistoryRepository.class), null, null, null,
-                falso(ProjectQuoteRepository.class), null, tenant, null, null, null, null, null, null, null, null);
+                falso(ProjectQuoteRepository.class), null, tenant, null, null, null, null, null, null, null, null, null);
     }
 
     @SuppressWarnings("unchecked")

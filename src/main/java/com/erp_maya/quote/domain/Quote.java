@@ -60,6 +60,10 @@ public class Quote {
     @Column(name = "tax_rate", nullable = false)
     private BigDecimal taxRate = new BigDecimal("12");
 
+    /** Precios, cargos y ganancia llevan el IVA dentro. Lo decide la empresa y se fija al crearla. */
+    @Column(name = "prices_include_tax", nullable = false)
+    private boolean pricesIncludeTax;
+
     /**
      * Ajustes de la empresa con los que se calculó el total, congelados como la
      * tasa. Null = salió al cliente antes de que se guardaran (migración 115).
@@ -252,6 +256,9 @@ public class Quote {
 
     public BigDecimal getTaxRate() { return taxRate; }
     public void setTaxRate(BigDecimal taxRate) { this.taxRate = taxRate; }
+
+    public boolean isPricesIncludeTax() { return pricesIncludeTax; }
+    public void setPricesIncludeTax(boolean pricesIncludeTax) { this.pricesIncludeTax = pricesIncludeTax; }
     public BigDecimal getRoundingStep() { return roundingStep; }
     public void setRoundingStep(BigDecimal roundingStep) { this.roundingStep = roundingStep; }
     public String getRoundingMode() { return roundingMode; }

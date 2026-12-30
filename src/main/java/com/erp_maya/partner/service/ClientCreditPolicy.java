@@ -11,6 +11,7 @@ import jakarta.inject.Singleton;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.LocalDate;
 
 /**
  * Si se le puede vender a un cliente. Antes el estado «Bloqueado» y el límite
@@ -21,7 +22,8 @@ import java.math.RoundingMode;
  *   - Límite: una venta al crédito que lo pase pide autorización de un
  *     superior, con los umbrales de Autorizaciones (tipo `credit_limit`). Cada
  *     autorización vale para ese cliente y para una sola venta.
- *     Límite en cero es «sin límite definido» y no frena.
+ *     Límite en cero es «sin límite definido» y no frena; la caja puede exigir que
+ *     lo tenga (`pos.credit_requires_limit`, en PosCreditService).
  */
 @Singleton
 public class ClientCreditPolicy {
@@ -82,6 +84,11 @@ public class ClientCreditPolicy {
                 nivel -> c.getName() + " quedaría debiendo " + q(saldo.add(total))
                         + " y su límite de crédito es " + q(c.getCreditLimit())
                         + ". Requiere autorización de " + nivel + ".");
+    }
+
+    /** Cuándo vence una venta al crédito de hoy, con el plazo que el cliente tiene hoy. */
+    public static LocalDate vencimiento(Client c) {
+        return LocalDate.now().plusDays(c.getPaymentTerms() != null ? c.getPaymentTerms() : 0);
     }
 
     /** Qué parte del límite quedaría usada, en %. Null si el cliente no tiene límite definido. */

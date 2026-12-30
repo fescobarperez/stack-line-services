@@ -69,6 +69,15 @@ public class TaxService {
         return BigDecimal.ONE.add(rate.divide(new BigDecimal("100"), 6, RoundingMode.HALF_UP));
     }
 
+    /**
+     * Por cuánto se multiplica un precio al ponerlo en un documento que lleva el IVA de otra
+     * forma: 1.12 si el documento lo lleva dentro y el precio no; su inverso al revés.
+     */
+    public static BigDecimal conversion(boolean precioConIva, boolean documentoConIva, BigDecimal rate) {
+        if (precioConIva == documentoConIva) return BigDecimal.ONE;
+        return documentoConIva ? grossFactor(rate) : BigDecimal.ONE.divide(grossFactor(rate), 10, RoundingMode.HALF_UP);
+    }
+
     public static BigDecimal factorOverGross(BigDecimal rate) {
         if (rate == null || rate.signum() <= 0) return BigDecimal.ZERO;
         return rate.divide(rate.add(new BigDecimal("100")), 10, RoundingMode.HALF_UP);

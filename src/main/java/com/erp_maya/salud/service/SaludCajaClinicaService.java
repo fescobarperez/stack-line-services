@@ -330,7 +330,7 @@ public class SaludCajaClinicaService {
             boolean dividido = req.payments() != null && !req.payments().isEmpty();
             venta = saleService.createInterna(new SaleDtos.Request(null, "FACT", null, null, null, factura.clientId(), null,
                     actor.userId(), caja.getId(), dividido ? null : CajaRules.pago(req.paymentMethod()), "paid", false,
-                    null, null, null, renglones, dividido ? req.payments() : null, null, null));
+                    null, null, null, renglones, dividido ? req.payments() : null, null, null, null));
             pago = venta.paymentMethod();
         }
 
@@ -430,7 +430,8 @@ public class SaludCajaClinicaService {
      */
     private static Saldo descontar(List<SaleDtos.ItemRequest> renglones, BigDecimal credito) {
         if (credito.signum() == 0) return new Saldo(renglones, BigDecimal.ZERO);
-        List<BigDecimal> brutos = renglones.stream().map(r -> r.unitPrice().multiply(r.quantity())).toList();
+        List<BigDecimal> brutos = renglones.stream()
+                .map(r -> r.unitPrice().multiply(r.quantity()).setScale(2, RoundingMode.HALF_UP)).toList();
         List<BigDecimal> descuentos = renglones.stream().map(r -> CajaRules.cero(r.discount())).toList();
         List<BigDecimal> tomas = CajaClinicaRules.descontarSaldo(credito, brutos, descuentos);
         List<SaleDtos.ItemRequest> out = new ArrayList<>();

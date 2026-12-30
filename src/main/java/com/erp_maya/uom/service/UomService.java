@@ -2,6 +2,7 @@ package com.erp_maya.uom.service;
 
 import com.erp_maya.catalog.domain.Product;
 import com.erp_maya.catalog.repository.ProductRepository;
+import com.erp_maya.catalog.service.SellStep;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.uom.domain.UnitOfMeasure;
@@ -121,6 +122,7 @@ public class UomService {
         u.setUomType(req.uomType());
         u.setIsBase(req.isBase() != null ? req.isBase() : Boolean.FALSE);
         u.setActive(req.active() != null ? req.active() : Boolean.TRUE);
+        if (req.sellStep() != null) u.setSellStep(SellStep.valido(req.sellStep()));
     }
 
     private UnitOfMeasure findUnit(Long id) {
@@ -130,7 +132,7 @@ public class UomService {
 
     private static UomDtos.UnitResponse toUnit(UnitOfMeasure u) {
         return new UomDtos.UnitResponse(u.getId(), u.getCode(), u.getName(), u.getSymbol(),
-                u.getUomType(), u.getIsBase(), u.getActive());
+                u.getUomType(), u.getIsBase(), u.getActive(), u.getSellStep());
     }
 
     private static UomDtos.ConversionResponse toConversion(UomConversion c) {

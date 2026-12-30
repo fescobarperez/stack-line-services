@@ -31,6 +31,13 @@ public class Establishment {
 
     private String address;
 
+    @Column(name = "postal_code")
+    private String postalCode;
+
+    private String municipality;
+
+    private String department;
+
     private String phone;
 
     private String status;
@@ -57,6 +64,15 @@ public class Establishment {
 
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
+
+    public String getPostalCode() { return postalCode; }
+    public void setPostalCode(String postalCode) { this.postalCode = postalCode; }
+
+    public String getMunicipality() { return municipality; }
+    public void setMunicipality(String municipality) { this.municipality = municipality; }
+
+    public String getDepartment() { return department; }
+    public void setDepartment(String department) { this.department = department; }
 
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }

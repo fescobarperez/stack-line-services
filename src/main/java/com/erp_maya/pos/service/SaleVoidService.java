@@ -7,6 +7,7 @@ import com.erp_maya.accounting.domain.JournalEntry;
 import com.erp_maya.accounting.repository.JournalEntryRepository;
 import com.erp_maya.accounting.service.PostingCase;
 import com.erp_maya.accounting.service.PostingService;
+import com.erp_maya.catalog.domain.Product;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.fel.service.FelService;
@@ -17,7 +18,6 @@ import com.erp_maya.loyalty.service.SaleLoyaltyService;
 import com.erp_maya.marketing.repository.PromotionUsageRepository;
 import com.erp_maya.pos.domain.CashRegister;
 import com.erp_maya.pos.domain.Sale;
-import com.erp_maya.pos.domain.SaleItem;
 import com.erp_maya.pos.dto.SaleDtos;
 import com.erp_maya.pos.repository.CashRegisterRepository;
 import com.erp_maya.pos.repository.SaleRepository;
@@ -41,7 +41,7 @@ import java.util.Map;
 /**
  * Anula una venta de punta a punta. Deshace todo lo que hizo al registrarse:
  *
- *   - DTE: lo anula ante la SAT (simulado, como la certificación).
+ *   - DTE: lo anula ante la SAT, al final: si el certificador no lo acepta, no se anula nada.
  *   - Contabilidad: la partida de la venta se conserva (es un hecho) y se
  *     registra su contrapartida con la plantilla asociada a la anulación
  *     (pos.anulacion.contado / .credito, en Contabilidad → Partidas
@@ -138,6 +138,8 @@ public class SaleVoidService {
 
         User user = userId == null ? null : users.findByIdAndCompanyId(userId, companyId).orElse(null);
 
+        fel.prepararAnulacion(s);
+
         // Lo que esta factura le dio a un paciente: su anticipo, su paquete o sus citas
         // cobradas. Va primero porque puede impedir la anulación.
         if (SaleService.resta(s)) salud.notaAnulada(s, userId);
@@ -154,20 +156,25 @@ public class SaleVoidService {
         }
 
         // Inventario: el movimiento inverso del que hizo la venta (que restó la cantidad).
-        for (SaleItem item : esNota ? List.<SaleItem>of() : s.getItems()) {
-            if (item.getProduct() == null) continue;   // renglón de servicio
+        if (!esNota) {
+            // Por producto y no por renglón: el segundo del mismo producto regresaría a los
+            // lotes que ya llenó el primero.
+            Map<Product, BigDecimal> vendido = s.stockByProduct();
+            stock.lock(vendido.keySet().stream().map(Product::getId).toList());
             // Regresa a los lotes de los que salió la venta (sin lotes, como siempre).
-            movidos.addAll(stock.returnToOrigin(item.getProduct(), s.getBranch(), user, "sale_void",
-                    item.getQuantity(), "sale", doc,
-                    new StockService.Origin(s.getBranch(), "sale", List.of(doc))));
+            vendido.forEach((producto, cantidad) -> movidos.addAll(stock.returnToOrigin(producto, s.getBranch(), user,
+                    "sale_void", cantidad, "sale", doc, new StockService.Origin(s.getBranch(), "sale", List.of(doc)))));
         }
 
         // Caja: solo si el turno sigue abierto. Uno cerrado ya se arqueó y sus
         // totales son historia; el dinero que se devuelva hoy sale del turno de hoy.
         CashRegister r = s.getCashRegister();
-        if (r != null && !s.isCredit() && "open".equals(r.getStatus())) {
+        if (r != null && "open".equals(r.getStatus())) {
             BigDecimal total = s.getTotal() != null ? s.getTotal() : BigDecimal.ZERO;
-            if (nota != null) {
+            if (s.isCredit()) {
+                // De ahí no entró dinero: solo cambia el dato de lo vendido al crédito.
+                if (!esNota) r.setSalesCredit(r.getSalesCredit().subtract(total));
+            } else if (nota != null) {
                 ShiftTotals.devolver(r, s.getPaymentMethod(), total.negate());
             } else {
                 r.setSalesTotal(r.getSalesTotal().subtract(total));
@@ -212,7 +219,6 @@ public class SaleVoidService {
 
         promotionUsage.deleteByCompanyIdAndSaleId(companyId, s.getId());
         loyalty.anular(s);
-        fel.anularDeVenta(s, razon);
         if (nota != null) {
             nota.setStatus("cancelled");   // para que Devoluciones la muestre anulada
             notes.update(nota);
@@ -222,7 +228,11 @@ public class SaleVoidService {
         s.setVoidedAt(Instant.now());
         s.setVoidReason(razon);
         s.setVoidedBy(user != null ? user.getId() : null);
-        return SaleService.toResponse(sales.update(s));
+        SaleDtos.Response anulada = SaleService.toResponse(sales.update(s));
+        // Que la base ya haya aceptado todo lo demás: lo que la SAT anula no se puede deshacer.
+        sales.flush();
+        fel.anularDeVenta(s, razon);
+        return anulada;
     }
 
     /** Plazo de anulación en horas (fel.annul_max_hours); sin configurar, no hay plazo. */

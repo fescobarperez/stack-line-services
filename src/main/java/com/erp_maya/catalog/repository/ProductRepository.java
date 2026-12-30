@@ -52,30 +52,6 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
     Page<Product> findByCompanyIdAndItemTypeAndNameContainsIgnoreCaseOrderByIdAsc(
             Long companyId, String itemType, String name, Pageable pageable);
 
-    /**
-     * Búsqueda por nombre o SKU sin distinguir mayúsculas NI tildes: el
-     * cliente escribe «pergola» y el producto se llama «Pérgola». `texto` ya
-     * llega en minúsculas y sin tildes (ProductService.normalizar); aquí se
-     * quitan las del nombre con translate(), sin depender de la extensión
-     * unaccent de PostgreSQL. El cast es obligatorio: Hibernate no conoce el
-     * tipo que devuelve function('translate', …) y rechaza el LIKE sobre Object.
-     */
-    @Query(value = "SELECT p FROM Product p WHERE p.companyId = :companyId AND p.reviewStatus IS NULL AND ("
-            + "cast(function('translate', lower(p.name), '" + ACENTOS + "', '" + SIN_ACENTOS + "') as String) LIKE :texto "
-            + "OR lower(p.sku) LIKE :texto) ORDER BY p.id",
-           countQuery = "SELECT count(p) FROM Product p WHERE p.companyId = :companyId AND p.reviewStatus IS NULL AND ("
-            + "cast(function('translate', lower(p.name), '" + ACENTOS + "', '" + SIN_ACENTOS + "') as String) LIKE :texto "
-            + "OR lower(p.sku) LIKE :texto)")
-    Page<Product> buscar(Long companyId, String texto, Pageable pageable);
-
-    @Query(value = "SELECT p FROM Product p WHERE p.companyId = :companyId AND p.itemType = :itemType AND p.reviewStatus IS NULL AND ("
-            + "cast(function('translate', lower(p.name), '" + ACENTOS + "', '" + SIN_ACENTOS + "') as String) LIKE :texto "
-            + "OR lower(p.sku) LIKE :texto) ORDER BY p.id",
-           countQuery = "SELECT count(p) FROM Product p WHERE p.companyId = :companyId AND p.itemType = :itemType AND p.reviewStatus IS NULL AND ("
-            + "cast(function('translate', lower(p.name), '" + ACENTOS + "', '" + SIN_ACENTOS + "') as String) LIKE :texto "
-            + "OR lower(p.sku) LIKE :texto)")
-    Page<Product> buscarPorTipo(Long companyId, String itemType, String texto, Pageable pageable);
-
     /** Los de esas categorías (una y sus subcategorías), sin los propuestos por el asistente. */
     @Query(value = "SELECT p FROM Product p WHERE p.companyId = :companyId AND p.reviewStatus IS NULL "
             + "AND p.category.id IN (:categoryIds) ORDER BY p.id",
@@ -89,11 +65,21 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
             + "AND p.itemType = :itemType AND p.category.id IN (:categoryIds)")
     Page<Product> enCategoriasPorTipo(Long companyId, List<Long> categoryIds, String itemType, Pageable pageable);
 
-    /** Pares para translate(): cada vocal con tilde o diéresis (y la ñ) y su letra simple. */
-    String ACENTOS = "áéíóúüàèìòùâêîôûñ";
-    String SIN_ACENTOS = "aeiouuaeiouaeioun";
-
     Optional<Product> findByIdAndCompanyId(Long id, Long companyId);
 
     Optional<Product> findBySkuAndCompanyId(String sku, Long companyId);
+
+    /**
+     * Aparta esos productos hasta que termine la transacción: su existencia y su
+     * costo promedio no los cambia nadie más mientras tanto. Siempre en el mismo
+     * orden, para que dos que los piden al revés no se queden esperando.
+     */
+    @Query(value = "SELECT id FROM products WHERE company_id = :companyId AND id IN (:ids) ORDER BY id FOR NO KEY UPDATE",
+           nativeQuery = true)
+    List<Long> lockFor(Long companyId, java.util.Collection<Long> ids);
+
+    /** De cuánto en cuánto se vende lo que se mide en esa unidad; vacío si la empresa no la tiene. */
+    @Query(value = "SELECT sell_step FROM units_of_measure WHERE company_id = :companyId AND active "
+            + "AND lower(trim(:unit)) IN (lower(code), lower(name), lower(symbol)) ORDER BY id LIMIT 1", nativeQuery = true)
+    Optional<java.math.BigDecimal> sellStepOfUnit(Long companyId, String unit);
 }

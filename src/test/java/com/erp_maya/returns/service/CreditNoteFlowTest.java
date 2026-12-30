@@ -277,6 +277,7 @@ class CreditNoteFlowTest {
                     ventas.put(s.getId(), s);
                     return s;
                 },
+                "flush", a -> null,
                 "update", a -> a[0]));
     }
 
@@ -324,20 +325,25 @@ class CreditNoteFlowTest {
         }
 
         @Override
+        public void lock(java.util.Collection<Long> productos) {}
+
+        @Override
         public List<StockMovement> undo(String refTipo, String ref, String tipo, User u) {
             bodega.add("undo " + refTipo + " " + ref);
             return List.of();
         }
     };
 
-    private final FelService certificador = new FelService(null, null, null, null) {
+    private final FelService certificador = new FelService(null, null, null, null, null, null, null, null) {
         @Override
         public FelDtos.Response certify(FelDtos.CertifyRequest r) {
             assertEquals("NCRE", r.dteType());
             return new FelDtos.Response(1L, r.saleId(), r.dteType(), r.series(), "1", "uuid-" + r.saleId(), "A", null, null,
-                    null, null, null, null, "autorizado", null, null, null, null);
+                    null, null, null, null, "autorizado", null, null, null, null, false, "simulado", null, 0);
         }
 
+        @Override public String modoDeNota(Long ventaId, String tipo) { return "simulado"; }
+        @Override public void prepararAnulacion(Sale s) {}
         @Override public void anularDeVenta(Sale s, String motivo) {}
     };
 

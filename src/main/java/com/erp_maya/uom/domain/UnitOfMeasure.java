@@ -9,6 +9,7 @@ import jakarta.persistence.Table;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.UpdateTimestamp;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 /** Unidad de medida (unidad, caja, docena, kg…). */
@@ -39,6 +40,10 @@ public class UnitOfMeasure {
 
     @Column(nullable = false)
     private Boolean active = Boolean.TRUE;
+
+    /** De cuánto en cuánto se vende lo que se mide así. Es solo el valor con que nace un producto. */
+    @Column(name = "sell_step", nullable = false)
+    private BigDecimal sellStep = BigDecimal.ONE;
 
     @CreationTimestamp
     @Column(name = "created_at", updatable = false)
@@ -71,4 +76,7 @@ public class UnitOfMeasure {
 
     public Boolean getActive() { return active; }
     public void setActive(Boolean active) { this.active = active; }
+
+    public BigDecimal getSellStep() { return sellStep; }
+    public void setSellStep(BigDecimal sellStep) { this.sellStep = sellStep; }
 }

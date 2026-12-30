@@ -14,7 +14,7 @@ import java.util.List;
 public interface DashboardSaleItemRepository extends JpaRepository<SaleItem, Long> {
 
     /** [ productId, sku, name, SUM(qty), SUM(lineTotal) ] top productos desde una fecha. */
-    @Query("SELECT si.product.id, si.product.sku, si.product.name, SUM(CASE WHEN si.sale.docType IN ('NCRE','NABN') THEN -si.quantity ELSE si.quantity END), SUM(CASE WHEN si.sale.docType IN ('NCRE','NABN') THEN -si.lineTotal ELSE si.lineTotal END) FROM SaleItem si WHERE si.companyId = :companyId AND si.sale.status <> 'cancelled' AND si.sale.saleDate >= :from GROUP BY si.product.id, si.product.sku, si.product.name ORDER BY SUM(CASE WHEN si.sale.docType IN ('NCRE','NABN') THEN -si.lineTotal ELSE si.lineTotal END) DESC")
+    @Query("SELECT si.product.id, si.product.sku, si.product.name, SUM(CASE WHEN si.sale.docType IN ('NCRE','NABN') THEN -COALESCE(si.stockQuantity, si.quantity) ELSE COALESCE(si.stockQuantity, si.quantity) END), SUM(CASE WHEN si.sale.docType IN ('NCRE','NABN') THEN -si.lineTotal ELSE si.lineTotal END) FROM SaleItem si WHERE si.companyId = :companyId AND si.sale.status <> 'cancelled' AND si.sale.saleDate >= :from GROUP BY si.product.id, si.product.sku, si.product.name ORDER BY SUM(CASE WHEN si.sale.docType IN ('NCRE','NABN') THEN -si.lineTotal ELSE si.lineTotal END) DESC")
     List<Object[]> topProductsSince(Long companyId, Instant from, Pageable pageable);
 
     /**
@@ -30,6 +30,6 @@ public interface DashboardSaleItemRepository extends JpaRepository<SaleItem, Lon
      * (margen), con las notas de crédito en negativo. Un renglón de texto libre no tiene producto: su costo es
      * null, no cero, porque nadie lo registró.
      */
-    @Query("SELECT s.id, p.id, c.name, SUM(CASE WHEN s.docType IN ('NCRE','NABN') THEN -si.lineTotal ELSE si.lineTotal END), SUM(CASE WHEN s.docType IN ('NCRE','NABN') THEN -si.quantity ELSE si.quantity END * p.cost), s.signedTotal FROM SaleItem si JOIN si.sale s LEFT JOIN si.product p LEFT JOIN p.category c WHERE si.companyId = :companyId AND s.status <> 'cancelled' AND s.saleDate >= :from GROUP BY s.id, p.id, c.name, s.signedTotal")
+    @Query("SELECT s.id, p.id, c.name, SUM(CASE WHEN s.docType IN ('NCRE','NABN') THEN -si.lineTotal ELSE si.lineTotal END), SUM(CASE WHEN s.docType IN ('NCRE','NABN') THEN -COALESCE(si.stockQuantity, si.quantity) ELSE COALESCE(si.stockQuantity, si.quantity) END * p.cost), s.signedTotal FROM SaleItem si JOIN si.sale s LEFT JOIN si.product p LEFT JOIN p.category c WHERE si.companyId = :companyId AND s.status <> 'cancelled' AND s.saleDate >= :from GROUP BY s.id, p.id, c.name, s.signedTotal")
     List<Object[]> categoryMarginSince(Long companyId, Instant from);
 }

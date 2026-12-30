@@ -12,7 +12,7 @@ public final class AverageCost {
 
     private AverageCost() {}
 
-    /** Lo que cuesta hoy una unidad: el promedio, o el costo de la ficha si nunca se ha comprado. Nulo si no hay ninguno. */
+    /** Lo que cuesta hoy una unidad: el promedio, o el costo de la ficha si todavía no ha entrado nada. Nulo si no hay ninguno. */
     public static BigDecimal of(Product p) {
         if (p.getAvgCost() != null && p.getAvgCost().signum() > 0) return p.getAvgCost();
         return p.getCost() != null && p.getCost().signum() > 0 ? p.getCost() : null;

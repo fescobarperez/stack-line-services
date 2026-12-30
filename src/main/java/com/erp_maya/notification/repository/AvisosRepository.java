@@ -64,8 +64,14 @@ public interface AvisosRepository extends JpaRepository<Quote, Long> {
 
     /** Notas de crédito sin autorizar: id, documento, cliente, total, error y cuándo. El mismo criterio del contador del menú. */
     @Query("SELECT n.id, n.docNumber, n.clientName, n.total, n.felError, n.createdAt FROM CreditNote n "
-            + "WHERE n.companyId = :companyId AND (n.felStatus IS NULL OR n.felStatus <> 'autorizada') ORDER BY n.createdAt DESC")
-    List<Object[]> notasSinFel(Long companyId);
+            + "WHERE n.companyId = :companyId AND (n.felStatus IS NULL OR n.felStatus <> 'autorizada') "
+            + "AND NOT (COALESCE(n.felStatus, '') = 'pendiente' AND n.createdAt > :reciente) ORDER BY n.createdAt DESC")
+    List<Object[]> notasSinFel(Long companyId, Instant reciente);
+
+    /** Facturas que la SAT no aceptó: id, documento, receptor, total, motivo y cuándo. Las notas de crédito tienen su aviso. */
+    @Query("SELECT f.id, s.docNumber, f.receptorName, f.total, f.lastError, f.issuedAt FROM FelDocument f JOIN f.sale s "
+            + "WHERE f.companyId = :companyId AND f.status = 'rechazado' AND f.dteType <> 'NCRE' ORDER BY f.issuedAt DESC")
+    List<Object[]> facturasRechazadas(Long companyId);
 
     /** Traslados despachados que nadie ha recibido: id, documento, origen, destino, fecha y cuándo salió. */
     @Query("SELECT t.id, t.docNumber, o.name, d.name, t.transferDate, t.updatedAt FROM Transfer t "

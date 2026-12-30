@@ -48,7 +48,8 @@ class AvisosQueriesTest {
                     if (q == null || q.nativeQuery()) continue;
                     revisadas++;
                     try {
-                        s.createSelectionQuery(q.value(), Object.class);
+                        if (q.value().stripLeading().startsWith("UPDATE")) s.createMutationQuery(q.value());
+                        else s.createSelectionQuery(q.value(), Object.class);
                     } catch (RuntimeException e) {
                         errores.add(m.getName() + ": " + e.getMessage());
                     }

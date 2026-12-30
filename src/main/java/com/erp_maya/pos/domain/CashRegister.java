@@ -79,6 +79,10 @@ public class CashRegister {
 
     private BigDecimal refunds = BigDecimal.ZERO;
 
+    /** Lo vendido al crédito. No está en {@code salesTotal}: de eso no entró dinero al turno. */
+    @Column(name = "sales_credit")
+    private BigDecimal salesCredit = BigDecimal.ZERO;
+
     private BigDecimal difference;
 
     private String status = "open";
@@ -125,6 +129,9 @@ public class CashRegister {
 
     public BigDecimal getSalesCash() { return salesCash; }
     public void setSalesCash(BigDecimal salesCash) { this.salesCash = salesCash; }
+
+    public BigDecimal getSalesCredit() { return salesCredit; }
+    public void setSalesCredit(BigDecimal salesCredit) { this.salesCredit = salesCredit; }
 
     public BigDecimal getSalesCard() { return salesCard; }
     public void setSalesCard(BigDecimal salesCard) { this.salesCard = salesCard; }

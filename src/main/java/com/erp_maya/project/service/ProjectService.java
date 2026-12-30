@@ -254,6 +254,7 @@ public class ProjectService {
         if (req.quantity() == null || req.quantity().signum() <= 0) {
             throw new IllegalStateException("La cantidad debe ser mayor a cero");
         }
+        if (req.productId() != null) stockService.lock(List.of(req.productId()));
         Product product = products.findByIdAndCompanyId(req.productId(), companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Artículo " + req.productId() + " no encontrado"));
         if ("service".equals(product.getItemType()) || Boolean.FALSE.equals(product.getTracksStock())) {
@@ -576,14 +577,18 @@ public class ProjectService {
     private BigDecimal realExecutedCost(Project p) {
         BigDecimal approvedCharges = projectQuotes
                 .findByCompanyIdAndProjectId(p.getCompanyId(), p.getId()).stream()
-                .filter(link -> quotes.findByIdAndCompanyId(link.getQuoteId(), p.getCompanyId())
-                        .map(q -> approvedQuoteStatus(q.getStatus())).orElse(Boolean.FALSE))
-                .flatMap(link -> quoteChargeRepository
-                        .findByCompanyIdAndQuoteIdOrderBySortOrderAsc(p.getCompanyId(), link.getQuoteId())
-                        .stream())
-                .map(c -> c.getComputedAmount() == null ? BigDecimal.ZERO : c.getComputedAmount())
+                .map(link -> quotes.findByIdAndCompanyId(link.getQuoteId(), p.getCompanyId()).orElse(null))
+                .filter(q -> q != null && approvedQuoteStatus(q.getStatus()))
+                .map(this::costoDeCargos)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         return total(costs.findByProjectIdOrderByCostDateDesc(p.getId())).add(approvedCharges);
+    }
+
+    /** Lo que suman los cargos de una cotización como costo del proyecto: sin IVA, como el resto. */
+    private BigDecimal costoDeCargos(Quote q) {
+        return quoteChargeRepository.findByCompanyIdAndQuoteIdOrderBySortOrderAsc(q.getCompanyId(), q.getId()).stream()
+                .map(c -> QuoteChargeService.sinIva(c.getComputedAmount(), q))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
     /**
@@ -658,16 +663,10 @@ public class ProjectService {
         BigDecimal approvedCharges = BigDecimal.ZERO;
         BigDecimal tentativeCharges = BigDecimal.ZERO;
         for (ProjectQuote link : projectQuotes.findByCompanyIdAndProjectId(p.getCompanyId(), p.getId())) {
-            BigDecimal amt = quoteChargeRepository
-                    .findByCompanyIdAndQuoteIdOrderBySortOrderAsc(p.getCompanyId(), link.getQuoteId())
-                    .stream()
-                    .map(c -> c.getComputedAmount() == null ? BigDecimal.ZERO : c.getComputedAmount())
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-            boolean approved = quoteApproved.computeIfAbsent(link.getQuoteId(), qid ->
-                    quotes.findByIdAndCompanyId(qid, p.getCompanyId())
-                            .map(q -> approvedQuoteStatus(q.getStatus()))
-                            .orElse(Boolean.FALSE));
-            if (approved) approvedCharges = approvedCharges.add(amt);
+            Quote cotizacion = quotes.findByIdAndCompanyId(link.getQuoteId(), p.getCompanyId()).orElse(null);
+            if (cotizacion == null) continue;
+            BigDecimal amt = costoDeCargos(cotizacion);
+            if (approvedQuoteStatus(cotizacion.getStatus())) approvedCharges = approvedCharges.add(amt);
             else tentativeCharges = tentativeCharges.add(amt);
         }
         // Ejecutado = lo REALMENTE gastado: los cargos del proyecto —que
@@ -738,7 +737,7 @@ public class ProjectService {
                         QuoteChargeDtos.Summary pricing = quoteCharges.getSummary(link.getQuoteId());
                         List<ProjectDtos.QuoteChargeRef> qCharges = pricing.charges().stream()
                                 .map(c -> new ProjectDtos.QuoteChargeRef(c.category(), c.description(),
-                                        c.calcType(), money(c.computedAmount())))
+                                        c.calcType(), money(QuoteChargeService.sinIva(c.computedAmount(), q))))
                                 .toList();
                         BigDecimal chargesSum = qCharges.stream()
                                 .map(ProjectDtos.QuoteChargeRef::computedAmount)
@@ -747,9 +746,11 @@ public class ProjectService {
                                 link.getQuoteId(),
                                 q != null ? q.getDocNumber() : ("COT-" + link.getQuoteId()),
                                 q != null ? q.getStatus() : "desconocido",
-                                money(pricing.operatingCost()), money(pricing.profitAmount()),
-                                money(pricing.taxableSubtotal()), money(pricing.taxRate()), money(pricing.tax()), money(pricing.total()),
-                                link.getIncluded(), money(qMaterials), qCharges, money(pricing.operatingCost()));
+                                money(QuoteChargeService.sinIva(pricing.operatingCost(), q)), money(QuoteChargeService.sinIva(pricing.profitAmount(), q)),
+                                // Con el IVA dentro de los precios, el de antes del ajuste ya lo lleva.
+                                money(pricing.pricesIncludeTax() ? pricing.adjustedBase() : pricing.taxableSubtotal()),
+                                money(pricing.taxRate()), money(pricing.tax()), money(pricing.total()),
+                                link.getIncluded(), money(qMaterials), qCharges, money(QuoteChargeService.sinIva(pricing.operatingCost(), q)));
                     })
                     .toList()
                 : List.of();

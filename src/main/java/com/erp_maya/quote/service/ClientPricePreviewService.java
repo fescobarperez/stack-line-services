@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /**
  * Vista previa de precios al cliente sin cotización: el carrito del chat web
@@ -63,11 +64,12 @@ public class ClientPricePreviewService {
     }
 
     private QuoteChargeDtos.PreviewPrices valorar(QuoteChargeDtos.PreviewRequest req, Map<Long, ProductTemplate> cache) {
-        return charges.previewClientPrices(quotes.conPrecioPorMedida(conPlantillas(req, cache)));
+        return charges.previewClientPrices(quotes.conPrecioPorMedida(conPlantillas(req, cache, charges::costoComoPrecioNuevo)));
     }
 
     /** Las líneas con plantilla pasan a su costo de materia prima × cantidad; las demás quedan igual. */
-    QuoteChargeDtos.PreviewRequest conPlantillas(QuoteChargeDtos.PreviewRequest req, Map<Long, ProductTemplate> cache) {
+    QuoteChargeDtos.PreviewRequest conPlantillas(QuoteChargeDtos.PreviewRequest req, Map<Long, ProductTemplate> cache,
+                                                 UnaryOperator<BigDecimal> costoComoPrecio) {
         if (req == null || req.lines() == null || req.lines().stream().noneMatch(l -> l.templateId() != null)) return req;
         List<QuoteChargeDtos.PreviewLine> out = new ArrayList<>();
         for (QuoteChargeDtos.PreviewLine l : req.lines()) {
@@ -77,7 +79,7 @@ public class ClientPricePreviewService {
             }
             ProductTemplate t = cache.computeIfAbsent(l.templateId(), templates::buscar);
             TemplateCalculator.Result r = templates.calcular(t, l.params(), l.choices(), l.preset());
-            out.add(dePlantilla(l, r.materialsCost(), r.missingCosts()));
+            out.add(dePlantilla(l, costoComoPrecio.apply(r.materialsCost()), r.missingCosts()));
         }
         return new QuoteChargeDtos.PreviewRequest(out);
     }

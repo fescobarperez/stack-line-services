@@ -11,6 +11,7 @@ import jakarta.transaction.Transactional;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 /** Lógica de negocio de categorías. Todo queda acotado al inquilino actual. */
@@ -20,9 +21,11 @@ public class CategoryService {
     private static final Pattern COLOR = Pattern.compile("#[0-9A-F]{6}");
 
     private final CategoryRepository repository;
+    private final ProductSearch search;
     private final TenantContext tenant;
 
-    public CategoryService(CategoryRepository repository, TenantContext tenant) {
+    public CategoryService(CategoryRepository repository, ProductSearch search, TenantContext tenant) {
+        this.search = search;
         this.repository = repository;
         this.tenant = tenant;
     }
@@ -52,11 +55,16 @@ public class CategoryService {
     @Transactional
     public CategoryResponse update(Long id, CategoryRequest req) {
         Category c = find(id);
+        String nombre = c.getName();
+        Long padre = c.getParentId();
         c.setName(req.name());
         c.setIcon(req.icon());
         c.setColor(color(req.color()));
         c.setParentId(resolveParentId(req.parentId(), id));
-        return toResponse(repository.update(c));
+        Category guardada = repository.update(c);
+        // Sus productos se buscan también por el nombre de la categoría y el de las de arriba.
+        if (!Objects.equals(nombre, c.getName()) || !Objects.equals(padre, c.getParentId())) search.refreshCategory(id);
+        return toResponse(guardada);
     }
 
     @Transactional

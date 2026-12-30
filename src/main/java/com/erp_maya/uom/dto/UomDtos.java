@@ -14,11 +14,13 @@ public final class UomDtos {
 
     @Serdeable
     public record UnitRequest(@NotBlank String code, @NotBlank String name, String symbol,
-                              String uomType, Boolean isBase, Boolean active) {}
+                              String uomType, Boolean isBase, Boolean active,
+                              /** De cuánto en cuánto se vende. Nulo = no se toca (al crear, 1: solo enteros). */
+                              @Nullable BigDecimal sellStep) {}
 
     @Serdeable
     public record UnitResponse(Long id, String code, String name, String symbol, String uomType,
-                               Boolean isBase, Boolean active) {}
+                               Boolean isBase, Boolean active, BigDecimal sellStep) {}
 
     /**
      * En qué se compra un producto y cuántas unidades de existencia trae.

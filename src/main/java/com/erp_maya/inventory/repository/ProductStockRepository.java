@@ -40,6 +40,11 @@ public interface ProductStockRepository extends JpaRepository<ProductStock, Long
             + "LEFT JOIN FETCH ps.lot LEFT JOIN FETCH ps.location WHERE ps.companyId = :companyId AND ps.quantity <> 0")
     List<ProductStock> saldos(Long companyId);
 
+    /** [ productId, cantidad ]: todo lo que hay de esos productos, en cualquier sucursal, ubicación y lote. */
+    @Query("SELECT ps.product.id, SUM(ps.quantity) FROM ProductStock ps "
+            + "WHERE ps.companyId = :companyId AND ps.product.id IN (:productIds) GROUP BY ps.product.id")
+    List<Object[]> totales(Long companyId, java.util.Collection<Long> productIds);
+
     /** Dónde está un lote: una fila por sucursal y ubicación. */
     @Query("SELECT ps FROM ProductStock ps JOIN FETCH ps.branch LEFT JOIN FETCH ps.location "
             + "WHERE ps.companyId = :companyId AND ps.lot.id = :lotId")
@@ -49,4 +54,15 @@ public interface ProductStockRepository extends JpaRepository<ProductStock, Long
     @Query("SELECT COUNT(ps) > 0 FROM ProductStock ps WHERE ps.companyId = :companyId "
             + "AND ps.location.id = :locationId AND ps.quantity <> 0")
     boolean conExistencias(Long companyId, Long locationId);
+
+    /**
+     * [ productId, sucursalId, cantidad ] que se puede vender de esos productos: lo de
+     * la bodega de cada sucursal, sin lotes vencidos, en cuarentena ni retirados, que
+     * es lo que una venta podría tomar.
+     */
+    @Query("SELECT ps.product.id, ps.branch.id, SUM(ps.quantity) FROM ProductStock ps LEFT JOIN ps.lot l "
+            + "WHERE ps.companyId = :companyId AND ps.product.id IN (:productIds) AND ps.location IS NULL "
+            + "AND (l IS NULL OR (l.status = 'activo' AND (l.expiry IS NULL OR l.expiry >= :hoy))) "
+            + "GROUP BY ps.product.id, ps.branch.id")
+    List<Object[]> vendiblesPorSucursal(Long companyId, java.util.Collection<Long> productIds, java.time.LocalDate hoy);
 }

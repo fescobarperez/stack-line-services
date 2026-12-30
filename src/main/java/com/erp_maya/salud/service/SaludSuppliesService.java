@@ -567,6 +567,7 @@ public class SaludSuppliesService {
             pedido.merge(k, s.getQuantity(), BigDecimal::add);
             muestra.putIfAbsent(k, s);
         }
+        stock.lock(renglones.stream().map(AppointmentSupply::getProductId).toList());
         for (Map.Entry<String, BigDecimal> e : pedido.entrySet()) {
             AppointmentSupply s = muestra.get(e.getKey());
             Product p = prods.get(s.getProductId());
@@ -695,6 +696,7 @@ public class SaludSuppliesService {
             neto.merge(k, m.getQuantity(), BigDecimal::add);
             muestra.putIfAbsent(k, m);
         }
+        stock.lock(muestra.values().stream().map(m -> m.getProduct().getId()).toList());
         for (Map.Entry<String, BigDecimal> e : neto.entrySet()) {
             if (e.getValue().signum() >= 0) continue;
             StockMovement m = muestra.get(e.getKey());

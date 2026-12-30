@@ -16,6 +16,8 @@ import io.micronaut.http.annotation.Post;
 import io.micronaut.http.annotation.Put;
 import io.micronaut.http.annotation.QueryValue;
 import io.micronaut.http.annotation.Status;
+import io.micronaut.scheduling.TaskExecutors;
+import io.micronaut.scheduling.annotation.ExecuteOn;
 import io.micronaut.security.authentication.Authentication;
 import jakarta.validation.Valid;
 
@@ -97,6 +99,7 @@ public class SaludCajaController {
     }
 
     @Post("/charges/{id}/void")
+    @ExecuteOn(TaskExecutors.BLOCKING)   // Puede anular la factura, y eso espera al certificador.
     public CajaDtos.VoidResult voidCharge(Long id, @Valid @Body CajaDtos.VoidRequest request, Authentication auth) {
         return billing.voidCharge(SaludAccess.of(auth), id, request);
     }

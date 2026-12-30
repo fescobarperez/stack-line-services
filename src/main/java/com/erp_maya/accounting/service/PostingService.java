@@ -150,6 +150,13 @@ public class PostingService {
                 .filter(t -> Boolean.TRUE.equals(t.getActive()) && useCase.code().equals(t.getUseCase()));
     }
 
+    /** ¿Se podría registrar una partida de ese caso con esa fecha? Si no, falla diciendo qué falta: la plantilla o abrir el período. */
+    @Transactional
+    public void checkReady(PostingCase useCase, LocalDate date) {
+        if (templateFor(useCase).isEmpty()) throw new IllegalStateException(missingTemplate(useCase));
+        periods.openFor(date, tenant.getCompanyId());
+    }
+
     /**
      * La fecha con que se asienta un documento ajeno, como la factura de un
      * proveedor: la suya, o la de hoy si es futura o si su mes ya se cerró. Una

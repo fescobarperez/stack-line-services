@@ -16,6 +16,8 @@ import io.micronaut.http.annotation.Controller;
 import io.micronaut.http.annotation.Get;
 import io.micronaut.http.annotation.Post;
 import io.micronaut.http.annotation.Produces;
+import io.micronaut.scheduling.TaskExecutors;
+import io.micronaut.scheduling.annotation.ExecuteOn;
 import io.micronaut.security.authentication.Authentication;
 import io.micronaut.http.annotation.Status;
 import jakarta.validation.Valid;
@@ -38,10 +40,10 @@ public class SaleController {
      * usos de promoción. Queda quién la anuló y por qué.
      */
     @Post("/{id}/void")
+    @ExecuteOn(TaskExecutors.BLOCKING)   // Espera a que el certificador la anule en la SAT.
     public SaleDtos.Response voidSale(Long id, @Valid @Body SaleDtos.VoidRequest request,
                                       @Nullable Authentication authentication) {
-        Object uid = authentication == null ? null : authentication.getAttributes().get("userId");
-        return voids.anular(id, request.reason(), uid instanceof Number n ? n.longValue() : null);
+        return voids.anular(id, request.reason(), userId(authentication));
     }
 
     @Get
@@ -84,7 +86,12 @@ public class SaleController {
 
     @Post
     @Status(HttpStatus.CREATED)
-    public SaleDtos.Response create(@Valid @Body SaleDtos.Request request) {
-        return service.create(request);
+    public SaleDtos.Response create(@Valid @Body SaleDtos.Request request, @Nullable Authentication authentication) {
+        return service.create(request, userId(authentication));
+    }
+
+    private static Long userId(@Nullable Authentication authentication) {
+        Object uid = authentication == null ? null : authentication.getAttributes().get("userId");
+        return uid instanceof Number n ? n.longValue() : null;
     }
 }

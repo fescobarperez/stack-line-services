@@ -1,6 +1,8 @@
 package com.erp_maya.returns.service;
 
+import com.erp_maya.catalog.service.SellStep;
 import com.erp_maya.settings.service.TaxService;
+import io.micronaut.core.annotation.Nullable;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -31,9 +33,25 @@ public final class CreditNoteRules {
 
     private CreditNoteRules() {}
 
-    /** Un renglón vendido y cuántas unidades ya se devolvieron de él. */
-    public record Vendido(Long itemId, String nombre, @io.micronaut.core.annotation.Nullable Long productId,
-                          BigDecimal cantidad, BigDecimal importe, BigDecimal devuelto) {
+    /**
+     * Un renglón vendido y cuánto ya se devolvió de él. `cantidad` y `devuelto` van en la
+     * unidad en que se vendió; `existencia` y `regresado`, en la de la existencia: 2 quintales
+     * son 200 libras.
+     */
+    public record Vendido(Long itemId, String nombre, @Nullable Long productId,
+                          BigDecimal cantidad, BigDecimal importe, BigDecimal devuelto,
+                          @Nullable String unidad, BigDecimal existencia, BigDecimal regresado) {
+
+        /** Vendido en la unidad de la existencia. */
+        public Vendido(Long itemId, String nombre, @Nullable Long productId, BigDecimal cantidad, BigDecimal importe,
+                       BigDecimal devuelto) {
+            this(itemId, nombre, productId, cantidad, importe, devuelto, null, cantidad, devuelto);
+        }
+
+        Vendido conDevuelto(BigDecimal mas) {
+            return new Vendido(itemId, nombre, productId, cantidad, importe, devuelto.add(mas), unidad, existencia, regresado.add(mas));
+        }
+
         public BigDecimal disponible() {
             return cantidad.subtract(devuelto).max(BigDecimal.ZERO);
         }
@@ -42,8 +60,8 @@ public final class CreditNoteRules {
     /** Lo que se pide devolver de un renglón. */
     public record Pedido(Long itemId, BigDecimal cantidad) {}
 
-    /** Un renglón de la nota, ya con su importe. */
-    public record Renglon(Long itemId, BigDecimal cantidad, BigDecimal importe) {}
+    /** Un renglón de la nota, ya con su importe y lo que vuelve a la existencia. */
+    public record Renglon(Long itemId, BigDecimal cantidad, BigDecimal importe, BigDecimal existencia) {}
 
     /**
      * El resultado. `ajuste` es lo que se quita porque la venta ya tenía
@@ -80,6 +98,18 @@ public final class CreditNoteRules {
         BigDecimal antes = neto.multiply(devuelta).divide(vendida, 2, RoundingMode.HALF_UP);
         BigDecimal despues = neto.multiply(devuelta.add(cantidad)).divide(vendida, 2, RoundingMode.HALF_UP);
         return despues.subtract(antes);
+    }
+
+    /**
+     * Lo que vuelve a la existencia al devolver `cantidad` más de ese renglón. Cuenta lo
+     * que ya volvió, así la última devolución regresa justo lo que falte: 3 pulgadas de
+     * 0.0254 metros sacaron 0.076 y, de una en una, regresan 0.025, 0.026 y 0.025.
+     */
+    static BigDecimal existencia(Vendido v, BigDecimal cantidad) {
+        if (v.cantidad().signum() == 0) return BigDecimal.ZERO;
+        BigDecimal hasta = v.existencia().multiply(v.devuelto().add(cantidad))
+                .divide(v.cantidad(), SellStep.DECIMALES, RoundingMode.HALF_UP);
+        return hasta.subtract(v.regresado()).max(BigDecimal.ZERO);
     }
 
     /**
@@ -134,12 +164,15 @@ public final class CreditNoteRules {
                 if (p.cantidad() == null || p.cantidad().signum() <= 0) {
                     throw new IllegalStateException("La cantidad a devolver de " + v.nombre() + " debe ser mayor que cero.");
                 }
+                if (p.cantidad().stripTrailingZeros().scale() > SellStep.DECIMALES) {
+                    throw new IllegalStateException("La cantidad a devolver de " + v.nombre() + " admite hasta 3 decimales.");
+                }
                 if (p.cantidad().compareTo(v.disponible()) > 0) {
                     throw new IllegalStateException("De " + v.nombre() + " solo quedan " + plano(v.disponible())
                             + " por devolver y se piden " + plano(p.cantidad()) + ".");
                 }
                 BigDecimal importe = importe(netos.get(v.itemId()), v.cantidad(), v.devuelto(), p.cantidad());
-                renglones.add(new Renglon(v.itemId(), p.cantidad(), importe));
+                renglones.add(new Renglon(v.itemId(), p.cantidad(), importe, existencia(v, p.cantidad())));
                 bruto = bruto.add(importe);
             }
         }

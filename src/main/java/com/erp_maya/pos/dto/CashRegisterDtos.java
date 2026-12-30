@@ -23,7 +23,9 @@ public final class CashRegisterDtos {
                            java.time.LocalDate businessDate, Long userId, String userName,
                            Instant openedAt, Instant closedAt, BigDecimal openingAmount, BigDecimal closingAmount,
                            BigDecimal salesTotal, BigDecimal salesCash, BigDecimal salesCard, BigDecimal refunds,
-                           BigDecimal difference, String status) {}
+                           BigDecimal difference, String status,
+                           /** Vendido al crédito: un dato aparte, no está en salesTotal ni en el efectivo esperado. */
+                           BigDecimal salesCredit) {}
 
     /** Una venta del turno, lo justo para listarla en el detalle. */
     @Serdeable

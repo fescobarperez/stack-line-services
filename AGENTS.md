@@ -64,6 +64,66 @@ y paga ISR de más.
 **Los importes con signo se suman por `signed_total`**, no por `total`. Una nota
 de crédito resta sola; sumar `total` la contaría como venta.
 
+**Un producto se busca por `products.search_text`**, no por sus columnas: ahí van
+juntos nombre, SKU, marca, categoría, códigos de barras, código del proveedor y
+descripción. Lo consulta `ProductSearch`; quien cambie uno de esos datos fuera de
+`ProductService` tiene que refrescarlo.
+
+**La existencia se bloquea antes de leerla**: `StockService.lock(ids)`, siempre con
+todos los productos del documento de una vez. Va ordenado por id para que dos
+documentos con los mismos productos no se esperen uno al otro. Toda existencia se
+mueve en `StockService.move`; la única excepción es `OpeningStock`, la existencia
+inicial de una carga del catálogo.
+
+**La carga del catálogo (`ProductLoadService`) no pasa por `ProductService`**: escribe
+miles de productos por consulta, en bloques. Una regla nueva de la ficha (un dato
+obligatorio, un tope) va también en `ProductLoadRules`, o por ahí se podrá saltar.
+
+**Un renglón de venta tiene dos cantidades**: `quantity`, en la unidad en que se
+vendió («1 Quintal»), y `stock_quantity`, lo que salió de la existencia («100
+libras»). Para mover o sumar existencia se usa `getStockQuantity()`; para cobrar,
+imprimir o devolver, `quantity`. El factor queda copiado en el renglón: cambiar la
+ficha no cambia lo ya vendido.
+
+**El precio de un producto lo calcula solo `PriceService`** (paquete `pricing`), y lo
+usan la caja, las cotizaciones y TINO: de los que le tocan al cliente —el de su
+lista y el de volumen— el más bajo. `products.price` es el precio público, no lo que
+se cobra. Una venta con un precio más alto se rechaza; con uno más bajo, la
+diferencia cuenta como descuento y pasa por su autorización (`SaleDiscountPolicy`).
+
+**Cómo vende la caja lo dice `PosOptions`** (Configuración → Punto de venta): si vende al
+crédito, si exige límite y qué hace sin existencia (`avisar`, `autorizar`, `bloquear`). Lo
+revisan `PosCreditService` y `SaleStockPolicy` al registrar la venta, solo en las del
+mostrador: la factura de un proyecto y Caja clínica no dependen de eso. Una venta al
+crédito siempre lleva cliente, y en el turno va a `sales_credit`, nunca a `sales_total`
+ni al efectivo esperado. `/api/pos/options` y `/api/pos/credit` se lo dicen a la caja sin
+pedirle al cajero permiso de Configuración ni de Clientes.
+Quien cobra es quien tiene la sesión abierta: lo pasa `SaleController`, no la petición.
+
+**La venta se guarda primero y su factura sale después.** Cómo salen lo decide la consola
+por empresa (`FelSettingsService.modo`: `simulado`, `pruebas` o `produccion`), y cada DTE
+se queda para siempre con el modo en que nació: uno simulado nunca se envía. Con la
+certificación activa, `FelService.certify` solo deja el DTE `pendiente` dentro de la
+transacción de la venta; lo envía `FelJobs` cuando esa transacción termina, y si falla lo
+reintenta cada 15 segundos según `next_attempt_at`. Tres reglas:
+- **Nunca se llama al certificador dentro de la transacción de una venta.** Todo lo que
+  cambia el DTE va por `FelOutbox`, cada paso en su propia transacción.
+- **`reference` no cambia en un reintento**: con ella el certificador reconoce la repetida
+  (`BUS-003`) y devuelve la que ya emitió. Cambia solo al corregir una rechazada.
+- **Anular va primero en la SAT y después aquí**: `SaleVoidService` lo hace al final, con todo
+  lo demás ya escrito pero sin confirmar. Si la SAT no anula, se deshace y la venta sigue vigente.
+  La anulación es otro documento firmado (`annulment_xml`); si no llega, la anulación igual vale.
+
+`rechazado` es que el dato está mal (se corrige en Facturación, no se reintenta solo);
+`unanswered` es que no se sabe si salió: ahí no se descarta ni se anula sin averiguarlo.
+Para pruebas está `DigifactDePrueba`, un certificador falso que se cae a la mitad.
+
+**Una cotización puede llevar el IVA dentro o sumarlo** (`quotes.prices_include_tax`, fijo
+desde que se crea; lo decide la empresa con el ajuste del mismo nombre). Los totales salen
+solo de `QuoteChargeService.totales`. Con el IVA dentro, las líneas suman el total y no el
+subtotal: un costo entra con `costoComoPrecio` y un cargo que cuenta como gasto sale con
+`sinIva`.
+
 **`IllegalStateException` se traduce a HTTP 409** (ver `IllegalStateHandler`).
 Es la vía para reglas de negocio violadas, con un mensaje que diga qué hacer.
 
@@ -85,8 +145,9 @@ Piezas propias del negocio, por si no son obvias:
 - **Turnos de caja**: una caja abierta se asocia a un usuario y hay que cerrarla
   con su arqueo antes de operar al día siguiente.
 - **Autorizaciones**: motor genérico y reutilizable con niveles jerárquicos, por
-  PIN o por bandeja. Se usa en descuentos libres del POS y en sobrecosto y
-  sobrefacturación de proyectos.
+  PIN o por bandeja. Se usa en descuentos libres del POS, ventas sobre el límite de
+  crédito o sin existencia, y en sobrecosto y sobrefacturación de proyectos. Un tipo nuevo
+  va en `AuthorizationDefaults` y en una migración para las empresas que ya existen.
 - **Proyectos**: siguen la rentabilidad de un trabajo. Contratado congelado al
   convertir la cotización, ejecutado, comprometido, facturado y cobrado.
 - **Materia prima**: `products.item_type` decide si algo se vende en POS, se

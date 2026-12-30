@@ -14,7 +14,10 @@ public final class QuoteDtos {
 
     private QuoteDtos() {}
 
-    /** Renglón. productId opcional: si no viene, se usa itemName (texto libre). */
+    /**
+     * Renglón. productId opcional: si no viene, se usa itemName (texto libre).
+     * unitPrice nulo con productId = el que ese cliente pagaría en la caja (su lista y la cantidad).
+     */
     @Serdeable
     public record ItemRequest(Long productId, String itemName, String uom,
                               @NotNull BigDecimal quantity, BigDecimal unitPrice, BigDecimal discount,
@@ -51,7 +54,8 @@ public final class QuoteDtos {
     @Serdeable
     /**
      * Renglón a conservar (id) o nuevo (id nulo, con productId o description).
-     * Los que no vengan se eliminan.
+     * Los que no vengan se eliminan. unitPrice nulo = el que ese cliente pagaría en la caja con esa
+     * cantidad; si alguien ya lo había cambiado a mano, se conserva.
      */
     public record UpdateItemRequest(Long id, String description,
                                     @NotNull BigDecimal quantity, BigDecimal unitPrice, BigDecimal discount,
@@ -103,7 +107,9 @@ public final class QuoteDtos {
                            int sentVersion, String clientReasonCode, String clientReasonNote,
                            String priceDisplay, String deliveryAddress,
                            /** Cuándo pasó a venta o a orden de compra; null si no está convertida. */
-                           Instant convertedAt) {}
+                           Instant convertedAt,
+                           /** Los precios llevan el IVA dentro: las líneas suman el total, no el subtotal. */
+                           boolean pricesIncludeTax) {}
 
     /** Resumen para el asistente: en qué va cada cotización del cliente. */
     @Serdeable

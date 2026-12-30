@@ -75,6 +75,11 @@ public final class QuoteChargeDtos {
      *   adjustedBase    max(0, taxableSubtotal + manualAdjustment)
      *   tax             adjustedBase × tasa
      *   total           adjustedBase + tax
+     *
+     * Con pricesIncludeTax todo lo anterior a adjustedBase ya lleva el IVA:
+     *   total           max(0, taxableSubtotal + manualAdjustment)
+     *   tax             la parte de IVA del total, como en la caja
+     *   adjustedBase    total − tax
      */
     @Serdeable
     public record Summary(BigDecimal materialsCost, BigDecimal fixedTotal,
@@ -91,15 +96,18 @@ public final class QuoteChargeDtos {
                            *  ('total_cost' = operatingCost, 'direct_cost' = subtotal). */
                           BigDecimal profitBase, String profitBaseMode,
                           /** Lo que movió el redondeo automático del total (0 sin redondeo). */
-                          BigDecimal roundingAdjustment) {}
+                          BigDecimal roundingAdjustment,
+                          boolean pricesIncludeTax) {}
 
     /**
      * Precios tal como los ve el cliente: ganancia, gastos operativos, cargos,
      * ajuste y redondeo ya van DENTRO del precio de cada producto, repartidos
-     * en proporción a su precio. Las líneas suman exactamente el subtotal.
+     * en proporción a su precio. Las líneas suman exactamente el subtotal; con
+     * pricesIncludeTax, el total.
      */
     @Serdeable
-    public record ClientPrices(BigDecimal subtotal, BigDecimal tax, BigDecimal total, List<ClientLine> lines) {}
+    public record ClientPrices(BigDecimal subtotal, BigDecimal tax, BigDecimal total, List<ClientLine> lines,
+                               boolean pricesIncludeTax) {}
 
     /** Una línea con su parte de los cargos. Null en las ocultas al cliente; 0 en las que cotiza un asesor. */
     @Serdeable
@@ -112,6 +120,8 @@ public final class QuoteChargeDtos {
     /**
      * Con `productId` y medidas, el ERP aplica el precio por medida como al
      * cotizar (fuera de la tolerancia, la línea queda en 0: la cotiza un asesor).
+     * Con `productId` y `lineTotal` nulo, el importe lo pone el ERP: el precio público,
+     * o el de volumen si la cantidad alcanza.
      *
      * Con `templateId`, la línea se calcula con la plantilla del producto
      * (params, choices, preset) como al agregarla a una cotización: el costo de
@@ -119,7 +129,7 @@ public final class QuoteChargeDtos {
      * materia prima le falta costo, la línea queda en 0 (la cotiza un asesor).
      */
     @Serdeable
-    public record PreviewLine(String key, BigDecimal quantity, BigDecimal lineTotal,
+    public record PreviewLine(String key, BigDecimal quantity, @io.micronaut.core.annotation.Nullable BigDecimal lineTotal,
                               @io.micronaut.core.annotation.Nullable Long productId,
                               @io.micronaut.core.annotation.Nullable BigDecimal height,
                               @io.micronaut.core.annotation.Nullable BigDecimal width,
@@ -140,7 +150,8 @@ public final class QuoteChargeDtos {
 
     /** Vista previa: lo que costaría con los cargos, ganancia, IVA y redondeo de la empresa. */
     @Serdeable
-    public record PreviewPrices(BigDecimal subtotal, BigDecimal tax, BigDecimal total, List<PreviewPrice> lines) {}
+    public record PreviewPrices(BigDecimal subtotal, BigDecimal tax, BigDecimal total, List<PreviewPrice> lines,
+                                boolean pricesIncludeTax) {}
 
     /** `review`: la medida se sale de la tolerancia y el precio lo pone un asesor. */
     @Serdeable

@@ -57,6 +57,9 @@ public class EstablishmentService {
         e.setCommercialName(req.commercialName());
         e.setAddress(req.address());
         e.setPhone(req.phone());
+        e.setPostalCode(req.postalCode());
+        e.setMunicipality(req.municipality());
+        e.setDepartment(req.department());
         e.setStatus(req.status() != null ? req.status() : "active");
     }
 
@@ -67,6 +70,7 @@ public class EstablishmentService {
 
     private static EstablishmentDtos.Response toResponse(Establishment e) {
         return new EstablishmentDtos.Response(e.getId(), e.getSatCode(), e.getCommercialName(),
-                e.getAddress(), e.getPhone(), e.getStatus());
+                e.getAddress(), e.getPhone(), e.getStatus(),
+                e.getPostalCode(), e.getMunicipality(), e.getDepartment());
     }
 }

@@ -65,10 +65,21 @@ public class InventoryPostingService {
     @Transactional
     public void opening(String sourceType, Long sourceId, String description, @Nullable String reference,
                         List<StockMovement> moved) {
-        BigDecimal costo = value(moved);
+        opening(sourceType, sourceId, description, reference, value(moved));
+    }
+
+    /** La de muchos productos a la vez, que ya se sabe cuánto vale: una sola partida. */
+    @Transactional
+    public void opening(String sourceType, Long sourceId, String description, @Nullable String reference, BigDecimal costo) {
         if (costo.signum() == 0) return;
         posting.postCase(PostingCase.INVENTARIO_INICIAL, sourceType, sourceId, LocalDate.now(), description, reference,
                 null, Map.of("costo", costo), null, null);
+    }
+
+    /** Falla, diciendo por qué, si hoy no se podría registrar esa partida: para no descubrirlo a media carga. */
+    @Transactional
+    public void checkOpening() {
+        posting.checkReady(PostingCase.INVENTARIO_INICIAL, LocalDate.now());
     }
 
     /** Lo que valen unos movimientos, con signo: positivo si entró. */

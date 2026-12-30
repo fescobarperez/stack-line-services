@@ -5,6 +5,7 @@ import com.erp_maya.partner.repository.ClientRepository;
 import com.erp_maya.partner.repository.ClientBalanceRepository;
 import com.erp_maya.common.TenantContext;
 import java.util.Optional;
+import java.util.Set;
 import java.util.List;
 import java.time.LocalDate;
 import java.lang.reflect.Proxy;
@@ -102,7 +103,7 @@ class ClientServiceTest {
         ClientBalanceRepository saldos = (ClientBalanceRepository) Proxy.newProxyInstance(
                 ClientBalanceRepository.class.getClassLoader(), new Class<?>[]{ClientBalanceRepository.class},
                 (p, m, a) -> Optional.empty());
-        return new ClientService(repo, saldos, new TenantContext() {
+        return new ClientService(repo, saldos, null, null, new TenantContext() {
             @Override public Long getCompanyId() { return 7L; }
         });
     }
@@ -110,7 +111,7 @@ class ClientServiceTest {
     @Test
     void noSeRegistraDosVecesElMismoNit() {
         ClientService s = servicio(List.of(ficha(1L, "Hotel Las Flores", "9116931-3")), null);
-        String error = assertThrows(IllegalStateException.class, () -> s.create(con("9116 9313"))).getMessage();
+        String error = assertThrows(IllegalStateException.class, () -> s.create(con("9116 9313"), Set.of())).getMessage();
         assertEquals("Ya hay un cliente con el NIT 9116 9313: Hotel Las Flores.", error);
         assertEquals(99L, s.createForPatient(con("91169313")).id(), "los hermanos comparten el NIT de quien paga");
     }
@@ -118,16 +119,16 @@ class ClientServiceTest {
     @Test
     void consumidorFinalNoEsUnNitRepetido() {
         ClientService s = servicio(List.of(ficha(1L, "x", "CF")), null);
-        for (String cf : new String[]{"CF", "C/F", "c.f.", "", null}) assertEquals(99L, s.create(con(cf)).id());
+        for (String cf : new String[]{"CF", "C/F", "c.f.", "", null}) assertEquals(99L, s.create(con(cf), Set.of()).id());
     }
 
     @Test
     void unRepetidoDeAntesSeSiguePudiendoEditarSinTocarSuNit() {
         Client propio = ficha(2L, "Hotel (copia)", "91169313");
         ClientService s = servicio(List.of(ficha(1L, "Hotel", "9116931-3"), propio), propio);
-        assertEquals("Nuevo", s.update(2L, con("9116931-3")).name());
+        assertEquals("Nuevo", s.update(2L, con("9116931-3"), Set.of()).name());
         propio.setNit("CF");
-        assertThrows(IllegalStateException.class, () -> s.update(2L, con("9116931-3")));
+        assertThrows(IllegalStateException.class, () -> s.update(2L, con("9116931-3"), Set.of()));
     }
 
     // ── Lo que no viene se conserva ──

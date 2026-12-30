@@ -5,10 +5,13 @@ import com.erp_maya.receivable.service.ClientAdvanceService;
 import com.erp_maya.bank.service.SaleBankService;
 import com.erp_maya.accounting.service.PostingCase;
 import com.erp_maya.accounting.service.PostingService;
+import com.erp_maya.catalog.domain.Product;
 import com.erp_maya.common.ResourceNotFoundException;
 import com.erp_maya.common.TenantContext;
 import com.erp_maya.fel.dto.FelDtos;
 import com.erp_maya.fel.service.FelService;
+import com.erp_maya.fel.service.FelSettingsService;
+import com.erp_maya.fel.service.FelStatus;
 import com.erp_maya.inventory.domain.StockMovement;
 import com.erp_maya.inventory.service.InventoryPostingService;
 import com.erp_maya.inventory.service.StockService;
@@ -150,7 +153,7 @@ public class CreditNoteService {
 
         List<CreditNoteDtos.ReturnableLine> lineas = a.vendidos().stream()
                 .map(v -> new CreditNoteDtos.ReturnableLine(v.itemId(), v.productId(), v.nombre(), v.cantidad(),
-                        v.devuelto(), v.disponible(), netos.get(v.itemId())))
+                        v.devuelto(), v.disponible(), netos.get(v.itemId()), v.unidad()))
                 .toList();
         BigDecimal queda = s.getTotal().subtract(a.acreditado()).max(BigDecimal.ZERO);
 
@@ -216,13 +219,14 @@ public class CreditNoteService {
         // Lo devuelto regresa a los lotes de los que salió la venta, menos lo
         // que ya regresó con notas anteriores. Un descuento no mueve bodega.
         List<StockMovement> entradas = new ArrayList<>();
-        for (SaleItem item : doc.getItems()) {
-            if (item.getProduct() == null) continue;
-            entradas.addAll(stockService.returnToOrigin(item.getProduct(), venta.getBranch(), user, "return",
-                    item.getQuantity(), "credit_note", numero,
-                    new StockService.Origin(venta.getBranch(), "sale", List.of(venta.getDocNumber()),
-                            "credit_note", previo.documentos())));
-        }
+        // Por producto y no por renglón: el segundo del mismo producto regresaría a los
+        // lotes que ya llenó el primero.
+        Map<Product, BigDecimal> devuelto = doc.stockByProduct();
+        stockService.lock(devuelto.keySet().stream().map(Product::getId).toList());
+        devuelto.forEach((producto, cantidad) -> entradas.addAll(stockService.returnToOrigin(producto, venta.getBranch(), user,
+                "return", cantidad, "credit_note", numero,
+                new StockService.Origin(venta.getBranch(), "sale", List.of(venta.getDocNumber()),
+                        "credit_note", previo.documentos()))));
 
         if (turno != null) {
             ShiftTotals.devolver(turno, medio, nota.total());
@@ -256,7 +260,7 @@ public class CreditNoteService {
         n.setClientNit(venta.getClient() != null && venta.getClient().getNit() != null ? venta.getClient().getNit() : "CF");
         n.setCashier(user != null ? user.getName() : null);
         n.setBranchName(venta.getBranch().getName());
-        n.setFelStatus("autorizada");
+        n.setFelStatus(FelStatus.AUTORIZADO.equals(dte.status()) ? "autorizada" : "pendiente");
         n.setFelUuid(dte.uuid());
         n.setTotal(nota.total());
         for (SaleItem i : doc.getItems()) {
@@ -264,6 +268,7 @@ public class CreditNoteService {
             ni.setProduct(i.getProduct());
             ni.setItemName(i.getProduct() != null ? i.getProduct().getName() : i.getConcept());
             ni.setQuantity(i.getQuantity());
+            ni.setUnitName(i.unitLabel());
             ni.setUnitPrice(i.getLineTotal().divide(i.getQuantity(), 2, RoundingMode.HALF_UP));
             ni.setLineTotal(i.getLineTotal());
             n.addItem(ni);
@@ -271,9 +276,20 @@ public class CreditNoteService {
         return toResponse(notes.save(n));
     }
 
+    /** El documento NCRE que emitió la nota; nulo en las anteriores a la 118. */
+    @Transactional
+    public @Nullable Long documentOf(Long id) {
+        CreditNote n = find(id);
+        return n.getDocument() == null ? null : n.getDocument().getId();
+    }
+
+    /** Solo simulado: una nota que se certifica de verdad la reenvía {@link FelService#reenviarDeVenta}. */
     @Transactional
     public CreditNoteDtos.Response retryFel(Long id, CreditNoteDtos.FelRequest req) {
         CreditNote note = find(id);
+        if (!FelSettingsService.SIMULADO.equals(fel.modo())) {
+            throw new IllegalStateException("La nota " + note.getDocNumber() + " no tiene un DTE por certificar.");
+        }
         String status = req != null && req.felStatus() != null && !req.felStatus().isBlank()
                 ? req.felStatus() : "autorizada";
         note.setFelStatus(status);
@@ -303,6 +319,7 @@ public class CreditNoteService {
             throw new IllegalStateException(s.getDocNumber()
                     + " no es una factura. Para dejar sin efecto una nota, anúlala en Facturación.");
         }
+        fel.modoDeNota(saleId, "NCRE");   // Lanza si la SAT no la aceptaría: mejor antes de llenarla.
         return s;
     }
 
@@ -325,14 +342,17 @@ public class CreditNoteService {
         BigDecimal enDinero = BigDecimal.ZERO;
         List<String> documentos = new ArrayList<>();
         Map<Long, BigDecimal> porRenglon = new HashMap<>();
+        Map<Long, BigDecimal> existenciaPorRenglon = new HashMap<>();
         Map<Long, BigDecimal> porProducto = new HashMap<>();
         for (Sale p : previas) {
             acreditado = acreditado.add(p.getTotal());
             if (!p.isCredit()) enDinero = enDinero.add(p.getTotal());
             documentos.add(p.getDocNumber());
             for (SaleItem i : p.getItems()) {
-                if (i.getRelatedItemId() != null) porRenglon.merge(i.getRelatedItemId(), i.getQuantity(), BigDecimal::add);
-                else if (i.getProduct() != null) porProducto.merge(i.getProduct().getId(), i.getQuantity(), BigDecimal::add);
+                if (i.getRelatedItemId() != null) {
+                    porRenglon.merge(i.getRelatedItemId(), i.getQuantity(), BigDecimal::add);
+                    existenciaPorRenglon.merge(i.getRelatedItemId(), i.getStockQuantity(), BigDecimal::add);
+                } else if (i.getProduct() != null) porProducto.merge(i.getProduct().getId(), i.getQuantity(), BigDecimal::add);
             }
         }
         // Notas anteriores a la 118: no acreditaron dinero, pero las que decían
@@ -349,12 +369,13 @@ public class CreditNoteService {
                 .sorted(Comparator.comparing(SaleItem::getId))
                 .map(i -> new CreditNoteRules.Vendido(i.getId(), nombre(i),
                         i.getProduct() != null ? i.getProduct().getId() : null, i.getQuantity(), i.getLineTotal(),
-                        porRenglon.getOrDefault(i.getId(), BigDecimal.ZERO)))
+                        porRenglon.getOrDefault(i.getId(), BigDecimal.ZERO), i.unitLabel(), i.getStockQuantity(),
+                        existenciaPorRenglon.getOrDefault(i.getId(), BigDecimal.ZERO)))
                 .toList();
         if (!porProducto.isEmpty()) {
             Map<Long, BigDecimal> extra = CreditNoteRules.repartirPorProducto(vendidos, porProducto);
-            vendidos = vendidos.stream().map(v -> new CreditNoteRules.Vendido(v.itemId(), v.nombre(), v.productId(),
-                    v.cantidad(), v.importe(), v.devuelto().add(extra.getOrDefault(v.itemId(), BigDecimal.ZERO)))).toList();
+            // De antes de las unidades de venta: lo devuelto y lo que volvió a la existencia son lo mismo.
+            vendidos = vendidos.stream().map(v -> v.conDevuelto(extra.getOrDefault(v.itemId(), BigDecimal.ZERO))).toList();
         }
         return new Anterior(vendidos, acreditado, enDinero, documentos);
     }
@@ -455,6 +476,10 @@ public class CreditNoteService {
                 i.setProduct(o.getProduct());
                 i.setConcept(o.getConcept());
                 i.setQuantity(r.cantidad());
+                i.setSaleUnitId(o.getSaleUnitId());
+                i.setUnitName(o.getUnitName());
+                i.setUnitFactor(o.getUnitFactor());
+                i.setStockQuantity(o.getProduct() == null ? null : r.existencia());
                 i.setUnitPrice(o.getUnitPrice());
                 // El precio de lista y lo que se rebajó: el documento se lee igual que la factura.
                 BigDecimal rebaja = o.getUnitPrice().multiply(r.cantidad()).setScale(2, RoundingMode.HALF_UP)
@@ -494,7 +519,7 @@ public class CreditNoteService {
         var items = n.getItems().stream().map(i -> new CreditNoteDtos.ItemResponse(
                 i.getId(), i.getProduct() != null ? i.getProduct().getId() : null,
                 i.getProduct() != null ? i.getProduct().getName() : i.getItemName(),
-                i.getQuantity(), i.getUnitPrice(), i.getLineTotal())).toList();
+                i.getQuantity(), i.getUnitPrice(), i.getLineTotal(), i.getUnitName())).toList();
         Sale d = n.getDocument();
         return new CreditNoteDtos.Response(n.getId(), n.getDocNumber(), n.getNoteType(), n.getTicketRef(),
                 n.getSale() != null ? n.getSale().getId() : null,

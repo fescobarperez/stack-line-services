@@ -199,6 +199,17 @@ class NotificationServiceTest {
     }
 
     @Test
+    void cadaFacturaRechazadaSeAvisaConSuMotivo() {
+        datos.put("ventasSinFel", a -> 3L);
+        datos.put("facturasRechazadas", a -> filas(9L, "FAC-9", "Ana", new BigDecimal("112"), "El NIT del receptor está inactivo.", AHORA));
+        List<Notification> l = avisos(ADMIN);
+        assertEquals(List.of("La SAT rechazó la factura FAC-9", "2 ventas sin FEL certificada"), titulos(l).stream().sorted(java.util.Comparator.reverseOrder()).toList());
+        Notification n = l.stream().filter(x -> "fel_rejected".equals(x.type())).findFirst().orElseThrow();
+        assertTrue(n.body().contains("El NIT del receptor está inactivo."));
+        assertEquals("billing", n.route());
+    }
+
+    @Test
     void notasTrasladosYConteos() {
         datos.put("notasSinFel", a -> filas(1L, "NC-1", "Luis", new BigDecimal("50"), "NIT inválido", AHORA));
         datos.put("trasladosEnTransito", a -> filas(2L, "TR-2", "Central", "Zona 10", HOY.minusDays(1), AHORA));

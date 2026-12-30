@@ -17,7 +17,7 @@ import java.util.Map;
 /**
  * Juego por defecto del motor de autorizaciones para una empresa nueva.
  *
- * Las migraciones 035, 036, 043, 048 y 113 lo sembraron para las empresas que
+ * Las migraciones 035, 036, 043, 048, 113, 120 y 149 lo sembraron para las empresas que
  * existían entonces; las que se dan de alta después nacían sin niveles ni
  * tipos, y el POS respondía «tipo no configurado» al primer descuento. Es el
  * mismo contenido que esas migraciones, y después cada empresa lo ajusta.
@@ -54,6 +54,9 @@ public class AuthorizationDefaults {
             new Tipo("credit_limit", "Venta sobre el límite de crédito",
                     "Una venta al crédito que deja al cliente debiendo más que su límite. Los clientes con límite en cero no la piden.",
                     "both", List.of(new Banda("percent", "100", null, "supervisor"))),
+            new Tipo("pos_no_stock", "Venta sin existencia",
+                    "Vender en el punto de venta más de lo que hay en la sucursal. Solo se pide si Configuración → Punto de venta dice «Pedir autorización».",
+                    "both", List.of(new Banda("percent", "0", null, "supervisor"))),
             new Tipo("tino_operation", "Operación de TINO sobre su tope",
                     "Un cobro, pago u otra operación que TINO dejó lista y que supera el tope que tiene concedido. Quien la pidió la registra cuando un superior la aprueba.",
                     "tray", List.of(new Banda("percent", "100", null, "supervisor"))));

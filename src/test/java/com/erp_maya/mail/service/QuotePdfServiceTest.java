@@ -45,7 +45,7 @@ class QuotePdfServiceTest {
     private static QuoteChargeDtos.Summary resumen(String baseAjustada, String cargos, String operativos) {
         return new QuoteChargeDtos.Summary(null, null, operativos == null ? null : q(operativos), null, null, null,
                 cargos == null ? null : q(cargos), null, null, null, null, null, null, null, null,
-                q(baseAjustada), null, null, null, List.of(), null, null, null);
+                q(baseAjustada), null, null, null, List.of(), null, null, null, false);
     }
 
     // ── totalesAlCliente ────────────────────────────────────────────────────
@@ -66,6 +66,17 @@ class QuotePdfServiceTest {
                 cotizacion(linea(1, "10000"), linea(2, "5000")), resumen("20000", "300", "200"));
         assertEquals(q("13000.00"), t.get(1L));
         assertEquals(q("6500.00"), t.get(2L));
+    }
+
+    @Test
+    void conElIvaDentroLasLineasSumanElTotal() {
+        Quote c = cotizacion(linea(1, "102.00"), linea(2, "520.00"));
+        c.setPricesIncludeTax(true);
+        var r = new QuoteChargeDtos.Summary(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                q("555.36"), null, q("66.64"), q("622.00"), List.of(), null, null, null, true);
+        Map<Long, BigDecimal> t = QuotePdfService.totalesAlCliente(c, r);
+        assertEquals(q("102.00"), t.get(1L));
+        assertEquals(q("520.00"), t.get(2L));
     }
 
     @Test

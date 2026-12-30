@@ -158,12 +158,9 @@ public class ProjectQuoteBuilderService {
             total = total.add(sellPrice);
         }
 
-        BigDecimal rate = taxService.rate();
-        BigDecimal tax = total.multiply(rate).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-        quote.setTaxRate(rate);
-        quote.setSubtotal(total);
-        quote.setTax(tax);
-        quote.setTotal(total.add(tax).setScale(2, RoundingMode.HALF_UP));
+        // Parte del costo de los materiales, que no lleva IVA: aquí siempre se suma,
+        // aunque la empresa cotice con el IVA dentro lo que sale del catálogo.
+        QuoteChargeService.soloLineas(quote, total, taxService.rate());
 
         Quote saved = quotes.save(quote);
 
@@ -232,8 +229,7 @@ public class ProjectQuoteBuilderService {
                 throw new IllegalStateException("Cada línea debe tener al menos un material");
             }
 
-            BigDecimal sellPrice = line.sellPrice() != null
-                    ? line.sellPrice().setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
+            BigDecimal sellPrice = quoteCharges.costoComoPrecio(line.sellPrice(), quote);
             QuoteItem item;
             if (line.targetItemId() != null) {
                 item = quote.getItems().stream()
@@ -267,11 +263,7 @@ public class ProjectQuoteBuilderService {
         BigDecimal rate = "borrador".equalsIgnoreCase(quote.getStatus())
                 ? taxService.rate()
                 : (quote.getTaxRate() != null ? quote.getTaxRate() : taxService.rate());
-        BigDecimal tax = total.multiply(rate).divide(new BigDecimal("100"), 2, RoundingMode.HALF_UP);
-        quote.setTaxRate(rate);
-        quote.setSubtotal(total);
-        quote.setTax(tax);
-        quote.setTotal(total.add(tax).setScale(2, RoundingMode.HALF_UP));
+        QuoteChargeService.soloLineas(quote, total, rate);
         Quote saved = quotes.update(quote);
         int index = 0;
         for (ProjectQuoteBuilderDtos.LineRequest line : req.lines()) {

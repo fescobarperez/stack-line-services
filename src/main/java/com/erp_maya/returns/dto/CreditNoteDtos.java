@@ -43,7 +43,7 @@ public final class CreditNoteDtos {
 
     @Serdeable
     public record ItemResponse(Long id, Long productId, String productName, BigDecimal quantity,
-                               BigDecimal unitPrice, BigDecimal lineTotal) {}
+                               BigDecimal unitPrice, BigDecimal lineTotal, @Nullable String unit) {}
 
     @Serdeable
     public record Response(Long id, String docNumber, String noteType, String ticketRef, Long saleId,
@@ -66,7 +66,9 @@ public final class CreditNoteDtos {
     /** Un renglón vendido, con lo que queda por devolver. `net` es lo cobrado por todo el renglón. */
     @Serdeable
     public record ReturnableLine(Long saleItemId, @Nullable Long productId, String name, BigDecimal quantity,
-                                 BigDecimal returned, BigDecimal available, BigDecimal net) {}
+                                 BigDecimal returned, BigDecimal available, BigDecimal net,
+                                 /** En qué unidad se vendió: en esa se devuelve. */
+                                 @Nullable String unit) {}
 
     /** Un turno abierto del que puede salir el dinero. */
     @Serdeable

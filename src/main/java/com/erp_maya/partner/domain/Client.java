@@ -45,6 +45,10 @@ public class Client {
     @Column(name = "payment_terms")
     private Integer paymentTerms;
 
+    /** La lista con que se le vende. Nula = precio público. */
+    @Column(name = "price_list_id")
+    private Long priceListId;
+
     /**
      * Saldo con el que el cliente ENTRA al sistema. No es el saldo actual:
      * ese se deriva en v_client_balance (ver la 046). Lo único que no se
@@ -98,6 +102,9 @@ public class Client {
 
     public Integer getPaymentTerms() { return paymentTerms; }
     public void setPaymentTerms(Integer paymentTerms) { this.paymentTerms = paymentTerms; }
+
+    public Long getPriceListId() { return priceListId; }
+    public void setPriceListId(Long priceListId) { this.priceListId = priceListId; }
 
     public BigDecimal getOpeningBalance() { return openingBalance; }
     public void setOpeningBalance(BigDecimal openingBalance) { this.openingBalance = openingBalance; }

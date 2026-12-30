@@ -4,6 +4,7 @@ import com.erp_maya.catalog.dto.ProductCategoryRequest;
 import com.erp_maya.catalog.dto.ProductRequest;
 import com.erp_maya.catalog.dto.ProductResponse;
 import com.erp_maya.catalog.dto.ProductReviewDtos;
+import com.erp_maya.catalog.dto.ProductSummary;
 import com.erp_maya.catalog.dto.ProductSupplierDtos;
 import com.erp_maya.catalog.dto.SupplierPriceDtos;
 import com.erp_maya.catalog.service.ProductService;
@@ -42,15 +43,25 @@ public class ProductController {
 
     /**
      * `review=pending` devuelve solo los propuestos por el asistente sin
-     * revisar; sin él, el catálogo normal (sin esos).
+     * revisar; sin él, el catálogo normal (sin esos). `stock` = ok · low · out.
+     * `sort` = sku · name · category · itemType · cost · price · margin · stock ·
+     * minStock · lotControl · unit · purchaseUnit, con `,desc` para lo contrario.
      */
     @Get
     public Page<ProductResponse> list(@Nullable @QueryValue String search,
                                       @Nullable @QueryValue String itemType,
                                       @Nullable @QueryValue String review,
                                       @Nullable @QueryValue Long categoryId,
+                                      @Nullable @QueryValue String stock,
                                       Pageable pageable) {
-        return service.list(search, itemType, review, categoryId, pageable);
+        return service.list(search, itemType, review, categoryId, stock, pageable);
+    }
+
+    /** Cuántos son y cuánto vale lo que hay de ellos, con los mismos filtros de la lista. */
+    @Get("/summary")
+    public ProductSummary summary(@Nullable @QueryValue String search, @Nullable @QueryValue String itemType,
+                                  @Nullable @QueryValue Long categoryId, @Nullable @QueryValue String stock) {
+        return service.summary(search, itemType, categoryId, stock);
     }
 
     /** Cuántos productos propuestos por el asistente esperan revisión. */

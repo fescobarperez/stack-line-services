@@ -2,6 +2,7 @@ package com.erp_maya.partner.controller;
 
 import com.erp_maya.partner.dto.ClientDtos;
 import com.erp_maya.partner.service.ClientService;
+import com.erp_maya.security.permission.RolePermissions;
 import io.micronaut.core.annotation.Nullable;
 import io.micronaut.data.model.Page;
 import io.micronaut.data.model.Pageable;
@@ -14,6 +15,7 @@ import io.micronaut.http.annotation.Post;
 import io.micronaut.http.annotation.Put;
 import io.micronaut.http.annotation.QueryValue;
 import io.micronaut.http.annotation.Status;
+import io.micronaut.security.authentication.Authentication;
 import jakarta.validation.Valid;
 
 @Controller("/api/clients")
@@ -51,13 +53,13 @@ public class ClientController {
 
     @Post
     @Status(HttpStatus.CREATED)
-    public ClientDtos.Response create(@Valid @Body ClientDtos.Request request) {
-        return service.create(request);
+    public ClientDtos.Response create(@Valid @Body ClientDtos.Request request, Authentication auth) {
+        return service.create(request, RolePermissions.of(auth));
     }
 
     @Put("/{id}")
-    public ClientDtos.Response update(Long id, @Valid @Body ClientDtos.Request request) {
-        return service.update(id, request);
+    public ClientDtos.Response update(Long id, @Valid @Body ClientDtos.Request request, Authentication auth) {
+        return service.update(id, request, RolePermissions.of(auth));
     }
 
     @Delete("/{id}")

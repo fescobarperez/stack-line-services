@@ -78,6 +78,9 @@ public class QuoteChargeService {
      * solo el subtotal, para quien suma maquinaria, traslados y ganancia como
      * porcentajes del mismo costo, sin encadenarlos.
      */
+    /** Los precios de las cotizaciones nuevas llevan el IVA dentro, como en la caja ('true' | 'false'). */
+    public static final String CLAVE_CON_IVA = "quotes.prices_include_tax";
+
     public static final String BASE_COSTO_TOTAL = "total_cost";
     public static final String BASE_COSTO_DIRECTO = "direct_cost";
     private final TaxService taxService;
@@ -115,12 +118,12 @@ public class QuoteChargeService {
         Quote quote = quotes.findByIdAndCompanyId(quoteId, companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Cotización " + quoteId + " no encontrada"));
         return new QuoteChargeDtos.ClientPrices(r.adjustedBase(), r.tax(), r.total(),
-                preciosAlCliente(quote.getItems(), r.adjustedBase()));
+                preciosAlCliente(quote.getItems(), r.pricesIncludeTax() ? r.total() : r.adjustedBase()), r.pricesIncludeTax());
     }
 
     /**
      * Reparte el subtotal (base del IVA, con ganancia, gastos, cargos, ajuste
-     * y redondeo) entre las líneas visibles con precio, en proporción a su
+     * y redondeo; o el total, si los precios llevan el IVA) entre las líneas visibles con precio, en proporción a su
      * precio. Así cada producto lleva su parte y las líneas suman el subtotal:
      * el cliente no ve un precio y un subtotal que no cuadran. La última línea
      * absorbe los centavos. Ocultas: null. Sin precio (las cotiza un asesor): 0.
@@ -200,19 +203,20 @@ public class QuoteChargeService {
         }
         GananciaDefecto g = gananciaPorDefecto(companyId).orElse(new GananciaDefecto("fixed", BigDecimal.ZERO));
         BigDecimal tasa = taxService.rate();
+        boolean conIva = preciosConIva(companyId);
         // Una cotización nueva nace en modo 'single' (o 'detailed' con cargos): nunca 'percent'.
         Totales t = totales(subtotal, fixedTotal, percentTotal, capturados, false, BigDecimal.ZERO,
                 "percent".equalsIgnoreCase(g.calcType()) ? "percent" : "fixed", money(g.value()),
-                baseGanancia(companyId), BigDecimal.ZERO, tasa, pasoRedondeo(companyId), modoRedondeo(companyId));
+                baseGanancia(companyId), BigDecimal.ZERO, tasa, conIva, pasoRedondeo(companyId), modoRedondeo(companyId));
 
-        List<BigDecimal> partes = repartir(montos, subtotal.signum() > 0 ? t.adjustedBase() : BigDecimal.ZERO);
+        List<BigDecimal> partes = repartir(montos, subtotal.signum() <= 0 ? BigDecimal.ZERO : conIva ? t.total() : t.adjustedBase());
         List<QuoteChargeDtos.PreviewPrice> out = new ArrayList<>();
         for (int k = 0; k < lineas.size(); k++) {
             boolean review = montos.get(k).signum() == 0;
             out.add(new QuoteChargeDtos.PreviewPrice(lineas.get(k).key(), unitario(partes.get(k), lineas.get(k).quantity()),
                     partes.get(k), review));
         }
-        return new QuoteChargeDtos.PreviewPrices(t.adjustedBase(), t.tax(), t.total(), out);
+        return new QuoteChargeDtos.PreviewPrices(t.adjustedBase(), t.tax(), t.total(), out, conIva);
     }
 
     /**
@@ -687,7 +691,7 @@ public class QuoteChargeService {
         BigDecimal taxRate = rateFor(quote);
         Function<Reglas, Totales> calcular = r -> totales(subtotal, fixedTotal, percentTotal, capturados, porPorcentaje,
                 money(quote.getOperatingExpensePct()), profitCalcType, profitValue, r.base(),
-                money(quote.getManualAdjustment()), taxRate, r.paso(), r.modo());
+                money(quote.getManualAdjustment()), taxRate, quote.isPricesIncludeTax(), r.paso(), r.modo());
         Reglas reglas = reglasPara(quote, companyId, calcular);
         String profitBaseMode = reglas.base();
         Totales t = calcular.apply(reglas);
@@ -733,7 +737,8 @@ public class QuoteChargeService {
                 money(quote.getOperatingExpensePct()), money(subtotal), money(otherCharges),
                 subtotalCost, money(percentTotal), operatingCost, profitCalcType, profitValue,
                 profitAmount, taxableSubtotal, manualAdjustment, adjustedBase,
-                taxRate, tax, total, out, money(profitBase), profitBaseMode, roundingAdjustment);
+                taxRate, tax, total, out, money(profitBase), profitBaseMode, roundingAdjustment,
+                quote.isPricesIncludeTax());
     }
 
     /** Montos de una cotización a partir del subtotal de líneas y de los cargos ya valuados. */
@@ -748,10 +753,11 @@ public class QuoteChargeService {
      * calculen distinto.
      *
      * @param capturados cargos operativos capturados (cuentan como gasto operativo salvo en modo 'percent')
+     * @param conIva     los montos ya llevan el IVA: el total es su suma y el IVA se separa de él
      */
     static Totales totales(BigDecimal subtotal, BigDecimal fixedTotal, BigDecimal percentTotal, BigDecimal capturados,
                            boolean porPorcentaje, BigDecimal operatingPct, String profitCalcType, BigDecimal profitValue,
-                           String profitBaseMode, BigDecimal manualAdjustmentIn, BigDecimal taxRate,
+                           String profitBaseMode, BigDecimal manualAdjustmentIn, BigDecimal taxRate, boolean conIva,
                            BigDecimal paso, String modoRedondeo) {
         BigDecimal operatingExpenses = porPorcentaje
                 ? money(subtotal.multiply(money(operatingPct))
@@ -774,9 +780,9 @@ public class QuoteChargeService {
         // aunque el descuento sea mayor que el total, porque un IVA negativo no
         // existe y el error se propagaría a la factura.
         BigDecimal manualAdjustment = money(manualAdjustmentIn);
-        BigDecimal adjustedBase = money(taxableSubtotal.add(manualAdjustment)).max(BigDecimal.ZERO);
-        BigDecimal tax = money(adjustedBase.multiply(taxRate)
-                .divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP));
+        BigDecimal ajustado = money(taxableSubtotal.add(manualAdjustment)).max(BigDecimal.ZERO);
+        BigDecimal tax = iva(ajustado, taxRate, conIva);
+        BigDecimal adjustedBase = conIva ? money(ajustado.subtract(tax)) : ajustado;
         BigDecimal total = money(adjustedBase.add(tax));
 
         // Redondeo automático del TOTAL (quotes.rounding_step / _mode): lo que
@@ -788,13 +794,65 @@ public class QuoteChargeService {
             if (redondo.compareTo(total) != 0) {
                 roundingAdjustment = money(redondo.subtract(total));
                 BigDecimal divisor = BigDecimal.ONE.add(taxRate.divide(new BigDecimal("100"), 10, RoundingMode.HALF_UP));
-                adjustedBase = money(redondo.divide(divisor, 4, RoundingMode.HALF_UP));
+                adjustedBase = conIva ? money(redondo.subtract(iva(redondo, taxRate, true)))
+                        : money(redondo.divide(divisor, 4, RoundingMode.HALF_UP));
                 tax = money(redondo.subtract(adjustedBase));
                 total = money(redondo);
             }
         }
         return new Totales(operatingExpenses, otherCharges, subtotalCost, operatingCost, profitBase, profitAmount,
                 taxableSubtotal, manualAdjustment, adjustedBase, tax, total, roundingAdjustment);
+    }
+
+    /** El IVA de un monto: la parte que ya lleva dentro (igual que en la caja) o lo que se le suma. */
+    private static BigDecimal iva(BigDecimal monto, BigDecimal tasa, boolean conIva) {
+        return money(conIva ? monto.multiply(TaxService.factorOverGross(tasa))
+                : monto.multiply(tasa).divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP));
+    }
+
+    /** Montos de una cotización solo con sus líneas, antes de recalcularla con sus cargos. */
+    public static void soloLineas(Quote quote, BigDecimal lineas, BigDecimal tasa) {
+        BigDecimal tax = iva(lineas, tasa, quote.isPricesIncludeTax());
+        BigDecimal subtotal = quote.isPricesIncludeTax() ? lineas.subtract(tax) : lineas;
+        quote.setTaxRate(tasa);
+        quote.setSubtotal(subtotal);
+        quote.setTax(tax);
+        quote.setTotal(money(subtotal.add(tax)));
+    }
+
+    /** ¿Las cotizaciones nuevas de la empresa toman el precio del catálogo con el IVA dentro? */
+    public boolean preciosConIva(Long companyId) {
+        return settings.findByCompanyIdAndSettingKey(companyId, CLAVE_CON_IVA)
+                .map(c -> c.getSettingValue())
+                .filter(v -> v != null && "true".equalsIgnoreCase(v.trim()))
+                .isPresent();
+    }
+
+    /**
+     * Un monto de la cotización sin IVA. Los costos de un proyecto se llevan sin él, así que un
+     * cargo escrito con el IVA dentro no puede contar completo como gasto.
+     */
+    public static BigDecimal sinIva(BigDecimal monto, Quote quote) {
+        if (monto == null) return BigDecimal.ZERO;
+        if (quote == null || !quote.isPricesIncludeTax() || quote.getTaxRate() == null) return monto;
+        return money(monto.multiply(TaxService.conversion(true, false, quote.getTaxRate())));
+    }
+
+    /**
+     * El costo de unas materias primas como precio de una línea. El costo no lleva IVA: si los
+     * precios de esa cotización lo llevan, se le agrega, y el total es el mismo de siempre.
+     */
+    public BigDecimal costoComoPrecio(BigDecimal costo, Quote quote) {
+        return costoComoPrecio(costo, quote.isPricesIncludeTax(), rateFor(quote));
+    }
+
+    /** Lo mismo para una cotización que todavía no existe (la vista previa). */
+    BigDecimal costoComoPrecioNuevo(BigDecimal costo) {
+        return costoComoPrecio(costo, preciosConIva(tenant.getCompanyId()), taxService.rate());
+    }
+
+    static BigDecimal costoComoPrecio(BigDecimal costo, boolean conIva, BigDecimal tasa) {
+        return money(money(costo).multiply(TaxService.conversion(false, conIva, tasa)));
     }
 
     private boolean esOperativo(QuoteCharge c, Map<Long, ChargeCategory> catalogo) {
